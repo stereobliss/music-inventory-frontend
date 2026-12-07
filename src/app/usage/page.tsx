@@ -48,6 +48,7 @@ import {
   Coins,
   PackagePlus,
   Receipt,
+  TrendingUp,
 } from 'lucide-react';
 
 export default function UsagePage() {
@@ -56,6 +57,22 @@ export default function UsagePage() {
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'ACTIVE' | 'OVERDUE' | 'RETURNED'>('ALL');
   const [search, setSearch] = useState('');
   const [isLoading, setIsLoading] = useState(true);
+
+  // Rental-only KPI stats — fetched from /usage/stats (never from /reports/dashboard)
+  const [rentalStats, setRentalStats] = useState<{
+    totalAgreements: number;
+    activeAgreements: number;
+    returnedAgreements: number;
+    overdueAgreements: number;
+    returningThisWeek: number;
+    totalRentCollected: number;
+    totalRentPending: number;
+    totalOverdueRent: number;
+    depositsHeld: number;
+    refundsPending: number;
+    fleetCapex: number;
+    capexRecoveryPct: number;
+  } | null>(null);
 
   // Ledger modal tab state
   const [ledgerTab, setLedgerTab] = useState<'schedule' | 'payment'>('schedule');
@@ -160,8 +177,15 @@ export default function UsagePage() {
       if (statusFilter !== 'ALL') params.set('status', statusFilter);
       if (search) params.set('search', search);
 
-      const res = await api.get<{ usages: InternalUsage[] }>(`/usage?${params.toString()}`);
-      setUsages(res.usages || []);
+      // Fetch usages list AND rental-only KPI stats in parallel.
+      // /usage/stats is exclusively for this rental tab — it never touches the CEO dashboard.
+      const [listRes, statsRes] = await Promise.all([
+        api.get<{ usages: InternalUsage[] }>(`/usage?${params.toString()}`),
+        api.get<{ data: { totalAgreements: number; activeAgreements: number; returnedAgreements: number; overdueAgreements: number; returningThisWeek: number; totalRentCollected: number; totalRentPending: number; totalOverdueRent: number; depositsHeld: number; refundsPending: number; fleetCapex: number; capexRecoveryPct: number } }>('/usage/stats').catch(() => null),
+      ]);
+
+      setUsages(listRes.usages || []);
+      if (statsRes?.data) setRentalStats(statsRes.data);
     } catch (err) {
       console.error('Failed to load internal usages:', err);
     } finally {
@@ -948,13 +972,14 @@ export default function UsagePage() {
     }
   };
 
-  // Financial KPIs for Rentals
+  // Financial KPIs for Rentals — prefer authoritative /usage/stats values, fall back to
+  // in-memory list computations so the page works even before the stats load.
   const activeRentals = usages.filter((u) => u.status !== 'RETURNED');
-  const totalDepositsHeld = usages
-    .filter((u) => u.depositRefundStatus !== 'REFUNDED' && (typeof u.depositBalance === 'number' ? u.depositBalance : (u.securityDeposit || 0)) > 0)
-    .reduce((sum, u) => sum + (typeof u.depositBalance === 'number' ? u.depositBalance : (u.securityDeposit || 0)), 0);
-  const totalRentCollected = usages.reduce((sum, u) => sum + (u.totalRentPaid || 0), 0);
-  const totalRentPending = activeRentals.reduce((sum, u) => sum + (u.totalRentDue || 0), 0);
+  const totalDepositsHeld = rentalStats?.depositsHeld ??
+    usages.filter((u) => u.depositRefundStatus !== 'REFUNDED' && (typeof u.depositBalance === 'number' ? u.depositBalance : (u.securityDeposit || 0)) > 0)
+      .reduce((sum, u) => sum + (typeof u.depositBalance === 'number' ? u.depositBalance : (u.securityDeposit || 0)), 0);
+  const totalRentCollected = rentalStats?.totalRentCollected ?? usages.reduce((sum, u) => sum + (u.totalRentPaid || 0), 0);
+  const totalRentPending = rentalStats?.totalRentPending ?? activeRentals.reduce((sum, u) => sum + (u.totalRentDue || 0), 0);
 
   // ── Outward Money / Deposit Refunds Calculation ──
   // Includes both active rentals with refundable deposits AND returned equipment with refund pending
@@ -1066,81 +1091,108 @@ export default function UsagePage() {
         )}
       </div>
 
-      {/* Rental Financial Overview Cards (5 Columns with Outward Deposit Refunds) */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3.5">
+      {/* ── Rental KPI Tiles (data from /usage/stats — isolated from CEO dashboard) ── */}
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-7 gap-3">
+
+        {/* 1. Active Rentals */}
         <Card className="border-l-4 border-l-amber-500 shadow-sm">
           <CardContent className="p-4">
             <div className="flex justify-between items-center text-slate-500 text-xs font-bold uppercase tracking-wider">
-              <span>Active Rentals</span>
+              <span>Active</span>
               <Music2 className="h-4 w-4 text-amber-500" />
             </div>
             <div className="text-2xl font-black text-slate-900 dark:text-white mt-1">
-              {activeRentals.length}
+              {rentalStats?.activeAgreements ?? activeRentals.length}
             </div>
-            <p className="text-[11px] text-slate-400 mt-1">Instruments on active rent</p>
+            <p className="text-[11px] text-slate-400 mt-1">On active rent</p>
           </CardContent>
         </Card>
 
+        {/* 2. Overdue Agreements */}
+        <Card className="border-l-4 border-l-rose-500 shadow-sm">
+          <CardContent className="p-4">
+            <div className="flex justify-between items-center text-slate-500 text-xs font-bold uppercase tracking-wider">
+              <span>Overdue</span>
+              <AlertTriangle className="h-4 w-4 text-rose-500" />
+            </div>
+            <div className={`text-2xl font-black mt-1 ${(rentalStats?.overdueAgreements ?? 0) > 0 ? 'text-rose-600 dark:text-rose-400' : 'text-slate-900 dark:text-white'}`}>
+              {rentalStats?.overdueAgreements ?? usages.filter(u => u.isOverdue).length}
+            </div>
+            <p className="text-[11px] text-slate-400 mt-1">Past return deadline</p>
+          </CardContent>
+        </Card>
+
+        {/* 3. Returning This Week */}
+        <Card className="border-l-4 border-l-amber-400 shadow-sm">
+          <CardContent className="p-4">
+            <div className="flex justify-between items-center text-slate-500 text-xs font-bold uppercase tracking-wider">
+              <span>Due Back</span>
+              <Calendar className="h-4 w-4 text-amber-400" />
+            </div>
+            <div className="text-2xl font-black text-amber-600 dark:text-amber-400 mt-1">
+              {rentalStats?.returningThisWeek ?? '—'}
+            </div>
+            <p className="text-[11px] text-slate-400 mt-1">Returning in 7 days</p>
+          </CardContent>
+        </Card>
+
+        {/* 4. Deposits Held */}
         <Card className="border-l-4 border-l-indigo-500 shadow-sm">
           <CardContent className="p-4">
             <div className="flex justify-between items-center text-slate-500 text-xs font-bold uppercase tracking-wider">
-              <span>Deposits Held</span>
+              <span>Deposits</span>
               <Shield className="h-4 w-4 text-indigo-500" />
             </div>
             <div className="text-2xl font-black text-slate-900 dark:text-white mt-1">
               {formatCurrency(totalDepositsHeld)}
             </div>
-            <p className="text-[11px] text-slate-400 mt-1">Customer safety deposits</p>
+            <p className="text-[11px] text-slate-400 mt-1">Safety deposits held</p>
           </CardContent>
         </Card>
 
+        {/* 5. Rent Collected */}
         <Card className="border-l-4 border-l-emerald-500 shadow-sm">
           <CardContent className="p-4">
             <div className="flex justify-between items-center text-slate-500 text-xs font-bold uppercase tracking-wider">
-              <span>Rent Collected</span>
+              <span>Collected</span>
               <IndianRupee className="h-4 w-4 text-emerald-500" />
             </div>
             <div className="text-2xl font-black text-emerald-600 dark:text-emerald-400 mt-1">
               {formatCurrency(totalRentCollected)}
             </div>
-            <p className="text-[11px] text-slate-400 mt-1">Rental income processed</p>
+            <p className="text-[11px] text-slate-400 mt-1">Rental income total</p>
           </CardContent>
         </Card>
 
-        <Card className="border-l-4 border-l-rose-500 shadow-sm">
+        {/* 6. Pending Rent Due */}
+        <Card className="border-l-4 border-l-rose-400 shadow-sm">
           <CardContent className="p-4">
             <div className="flex justify-between items-center text-slate-500 text-xs font-bold uppercase tracking-wider">
-              <span>Pending Rent Due</span>
-              <AlertTriangle className="h-4 w-4 text-rose-500" />
+              <span>Pending</span>
+              <Clock className="h-4 w-4 text-rose-400" />
             </div>
             <div className="text-2xl font-black text-rose-600 dark:text-rose-400 mt-1">
               {formatCurrency(totalRentPending)}
             </div>
-            <p className="text-[11px] text-slate-400 mt-1">Outstanding installments</p>
+            <p className="text-[11px] text-slate-400 mt-1">Outstanding rent</p>
           </CardContent>
         </Card>
 
-        {/* 5. Outward Money / Deposit Refunds Due Card (Clickable to inspect users and instruments) */}
+        {/* 7. Outward Refunds Due (clickable) */}
         <Card
-          onClick={() => {
-            setOutwardSearch('');
-            setOutwardModeFilter('ALL');
-            setIsOutwardModalOpen(true);
-          }}
+          onClick={() => { setOutwardSearch(''); setOutwardModeFilter('ALL'); setIsOutwardModalOpen(true); }}
           className="border-l-4 border-l-teal-500 hover:border-teal-400 bg-teal-500/5 dark:bg-teal-950/20 shadow-sm cursor-pointer hover:shadow-md transition-all active:scale-[0.99] group"
         >
           <CardContent className="p-4">
             <div className="flex justify-between items-center text-teal-700 dark:text-teal-300 text-xs font-bold uppercase tracking-wider">
-              <span>Outward Refunds Due</span>
+              <span>Refunds</span>
               <Wallet className="h-4 w-4 text-teal-500 group-hover:scale-110 transition-transform" />
             </div>
             <div className="text-2xl font-black text-teal-600 dark:text-teal-400 mt-1">
               {formatCurrency(totalOutwardRefund)}
             </div>
             <div className="flex items-center justify-between mt-1 text-[11px]">
-              <span className="text-slate-500 dark:text-slate-400">
-                {outwardRefundList.length} customer{outwardRefundList.length === 1 ? '' : 's'} refundable
-              </span>
+              <span className="text-slate-500 dark:text-slate-400">{outwardRefundList.length} customer{outwardRefundList.length === 1 ? '' : 's'}</span>
               <span className="font-bold text-teal-600 dark:text-teal-400 group-hover:underline flex items-center gap-0.5">
                 <span>Inspect</span>
                 <ArrowUpRight className="h-3 w-3" />
@@ -1149,6 +1201,25 @@ export default function UsagePage() {
           </CardContent>
         </Card>
       </div>
+
+      {/* ── Fleet Recovery Banner (only shown when capex data is available) ── */}
+      {rentalStats && rentalStats.fleetCapex > 0 && (
+        <div className="rounded-xl border border-purple-500/20 bg-purple-500/5 dark:bg-purple-950/20 px-4 py-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+          <div className="flex items-center gap-2 text-xs font-semibold text-purple-700 dark:text-purple-300">
+            <TrendingUp className="h-4 w-4 text-purple-500 shrink-0" />
+            <span>Fleet Capital Recovery — {formatCurrency(rentalStats.totalRentCollected)} collected of {formatCurrency(rentalStats.fleetCapex)} fleet investment</span>
+          </div>
+          <div className="flex items-center gap-3 shrink-0">
+            <div className="w-32 h-2 bg-purple-200 dark:bg-purple-900 rounded-full overflow-hidden">
+              <div
+                style={{ width: `${Math.min(100, rentalStats.capexRecoveryPct)}%` }}
+                className="h-full bg-purple-500 rounded-full transition-all duration-700"
+              />
+            </div>
+            <span className="text-sm font-black text-purple-600 dark:text-purple-400">{rentalStats.capexRecoveryPct}%</span>
+          </div>
+        </div>
+      )}
 
       {/* Filter Toolbar */}
       <div className="flex flex-col sm:flex-row gap-3 items-center justify-between">

@@ -3,7 +3,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import { api } from '@/lib/api';
-import { DashboardMetrics, RentalDuesSummary } from '@/lib/types';
+import { DashboardMetrics } from '@/lib/types';
 import { formatCurrency, formatDate } from '@/lib/utils';
 import {
   ShoppingCart,
@@ -110,7 +110,6 @@ function DonutChart({ pct }: { pct: number }) {
 // ─── Main Dashboard ───────────────────────────────────────────────────────────
 export default function DashboardPage() {
   const [metrics, setMetrics] = useState<DashboardMetrics | null>(null);
-  const [duesSummary, setDuesSummary] = useState<RentalDuesSummary | null>(null);
   const [inventory, setInventory] = useState<any[]>([]);
   const [isLoading, setIsLoading] = useState(true);
 
@@ -143,15 +142,13 @@ export default function DashboardPage() {
       if (endDate) qs.set('endDate', endDate);
       const qstr = qs.toString() ? `?${qs.toString()}` : '';
 
-      const [metricsRes, duesRes, invRes] = await Promise.all([
+      const [metricsRes, invRes] = await Promise.all([
         api.get<DashboardMetrics>(`/reports/dashboard${qstr}`),
-        api.get<{ data: RentalDuesSummary }>('/usage/dues-summary').catch(() => null),
         api.get<{ items: any[] }>('/reports/valuation').catch(() => null),
       ]);
 
       const data = (metricsRes as any)?.data ?? metricsRes;
       setMetrics(data);
-      if (duesRes?.data) setDuesSummary(duesRes.data);
       if (invRes?.items) setInventory(invRes.items.filter((p: any) => (p.available ?? p.onHand ?? 0) > 0).slice(0, 6));
       else if ((invRes as any)?.data?.items) setInventory((invRes as any).data.items.filter((p: any) => (p.available ?? p.onHand ?? 0) > 0).slice(0, 6));
     } catch (err) {
@@ -164,9 +161,7 @@ export default function DashboardPage() {
   // ── Derived values (all from verified backend fields) ─────────────────────
   const ef = metrics?.executiveFinancials;
   const ih = metrics?.inventoryHealth;
-  const rp = metrics?.rentalPerformance;
   const emi = metrics?.emiOverview;
-  const fh = metrics?.financialHealth;
   const alerts = metrics?.businessAlerts ?? [];
   const recentSales = metrics?.recentSales ?? [];
   const repPeriod = metrics?.reportingPeriod;
@@ -197,12 +192,6 @@ export default function DashboardPage() {
 
   // period label for the pill
   const displayLabel = periodLabel(activePeriod, customFrom, customTo, repPeriod);
-
-  // upcoming vs overdue from dues summary
-  const upcomingItems  = (duesSummary?.items ?? []).filter((i: any) => i.status === 'UPCOMING');
-  const overdueItems   = (duesSummary?.items ?? []).filter((i: any) => i.status === 'OVERDUE');
-  const upcomingAmount = upcomingItems.reduce((s: number, i: any) => s + (i.totalRentDue || 0), 0);
-  const overdueAmount  = overdueItems.reduce((s: number, i: any) => s + (i.totalRentDue || 0), 0);
 
   // ─────────────────────────────────────────────────────────────────────────
   return (
@@ -625,44 +614,20 @@ export default function DashboardPage() {
             </div>
           </div>
 
-          {/* Right column: Stock Summary (compact) + Installments & Dues + Alerts */}
+          {/* Right column: Alerts */}
           <div className="space-y-4">
 
-            {/* Installments & Dues */}
-            <div className="rounded-2xl bg-[#1a2235] border border-slate-800 p-4">
-              <div className="flex items-center gap-2 mb-3">
-                <Calendar className="h-4 w-4 text-amber-400" />
-                <span className="font-bold text-sm text-white">Installments &amp; Dues</span>
+            {/* Link to Rent Instrument tab — rental KPIs live there, not here */}
+            <Link href="/usage" className="flex items-center justify-between rounded-2xl bg-[#1a2235] border border-slate-800 px-4 py-3 hover:border-amber-500/40 transition-colors group">
+              <div className="flex items-center gap-2">
+                <Music2 className="h-4 w-4 text-amber-400" />
+                <div>
+                  <div className="text-xs font-bold text-white">Rent Instrument</div>
+                  <div className="text-[11px] text-slate-500">Active agreements, dues &amp; fleet stats</div>
+                </div>
               </div>
-              <div className="space-y-2">
-                {/* Upcoming */}
-                <Link href="/usage" className="flex items-center justify-between rounded-xl bg-amber-500/10 border border-amber-500/20 px-3 py-2.5 hover:bg-amber-500/20 transition-colors group">
-                  <div className="flex items-center gap-2 text-sm">
-                    <Clock className="h-4 w-4 text-amber-400" />
-                    <span className="text-amber-300 font-semibold">
-                      Upcoming ({upcomingItems.length})
-                    </span>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <span className="font-black text-amber-400">{formatCurrency(upcomingAmount)}</span>
-                    <ChevronRight className="h-3.5 w-3.5 text-amber-500 group-hover:translate-x-0.5 transition-transform" />
-                  </div>
-                </Link>
-                {/* Overdue */}
-                <Link href="/usage" className="flex items-center justify-between rounded-xl bg-rose-500/10 border border-rose-500/20 px-3 py-2.5 hover:bg-rose-500/20 transition-colors group">
-                  <div className="flex items-center gap-2 text-sm">
-                    <AlertCircle className="h-4 w-4 text-rose-400" />
-                    <span className="text-rose-300 font-semibold">
-                      Overdue ({overdueItems.length})
-                    </span>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <span className="font-black text-rose-400">{formatCurrency(overdueAmount)}</span>
-                    <ChevronRight className="h-3.5 w-3.5 text-rose-500 group-hover:translate-x-0.5 transition-transform" />
-                  </div>
-                </Link>
-              </div>
-            </div>
+              <ChevronRight className="h-4 w-4 text-slate-600 group-hover:text-amber-400 group-hover:translate-x-0.5 transition-all" />
+            </Link>
 
             {/* Alerts */}
             <div className="rounded-2xl bg-[#1a2235] border border-slate-800 p-4">

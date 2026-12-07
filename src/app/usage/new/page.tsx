@@ -22,6 +22,8 @@ import {
   CreditCard,
   Layers,
   Sparkles,
+  PenLine,
+  Package,
 } from 'lucide-react';
 
 const COMMON_ACCESSORIES = [
@@ -53,6 +55,14 @@ export default function NewRentalPage() {
   const [selectedProductId, setSelectedProductId] = useState('');
   const [selectedSerialId, setSelectedSerialId] = useState('');
   const [issueCondition, setIssueCondition] = useState<'NEW' | 'LIKE_NEW' | 'GOOD' | 'FAIR'>('GOOD');
+
+  // Instrument source toggle — 'catalog' uses store stock, 'manual' adds an ad-hoc instrument
+  // that is completely separate from the product catalog and does NOT affect any stock counts.
+  const [instrumentMode, setInstrumentMode] = useState<'catalog' | 'manual'>('catalog');
+  const [adHocName, setAdHocName] = useState('');
+  const [adHocBrand, setAdHocBrand] = useState('');
+  const [adHocSerial, setAdHocSerial] = useState('');
+  const [adHocValue, setAdHocValue] = useState<number>(0);
 
   // 3. Rental Plan & Dates
   // Default start date: today formatted as YYYY-MM-DD
@@ -181,11 +191,17 @@ export default function NewRentalPage() {
     setIsSubmitting(true);
 
     try {
-      if (!selectedProduct) {
-        throw new Error('Please select an instrument to rent.');
-      }
-      if (selectedProduct.trackingMode === 'SERIALIZED' && !selectedSerialId) {
-        throw new Error(`Instrument "${selectedProduct.name}" requires an available serial unit to be assigned.`);
+      if (instrumentMode === 'catalog') {
+        if (!selectedProduct) {
+          throw new Error('Please select an instrument from stock or switch to Manual Entry.');
+        }
+        if (selectedProduct.trackingMode === 'SERIALIZED' && !selectedSerialId) {
+          throw new Error(`Instrument "${selectedProduct.name}" requires an available serial unit to be assigned.`);
+        }
+      } else {
+        if (!adHocName.trim()) {
+          throw new Error('Please enter the instrument name for the manual entry.');
+        }
       }
       if (!assignedPerson.trim()) {
         throw new Error('Customer full name is required.');
@@ -196,6 +212,23 @@ export default function NewRentalPage() {
       if (securityDeposit > 0 && !depositTransactionRef.trim()) {
         throw new Error('Please enter or generate a receipt reference number for the security deposit.');
       }
+
+      const itemPayload = instrumentMode === 'catalog'
+        ? {
+            product: selectedProduct!._id,
+            quantityIssued: 1,
+            serializedItemId: selectedSerialId || undefined,
+            issueCondition,
+          }
+        : {
+            // Ad-hoc: no product ID — isolated from store stock/catalog completely
+            adHocInstrumentName: adHocName.trim(),
+            adHocInstrumentBrand: adHocBrand.trim() || undefined,
+            adHocInstrumentSerial: adHocSerial.trim() || undefined,
+            adHocInstrumentEstimatedValue: adHocValue > 0 ? adHocValue : undefined,
+            quantityIssued: 1,
+            issueCondition,
+          };
 
       const res = await api.post<{ success: boolean; data: { usage: InternalUsage } }>('/usage', {
         purpose: 'CLASS',
@@ -214,14 +247,7 @@ export default function NewRentalPage() {
         monthlyRent: Number(monthlyRent) || 0,
         includedAccessories,
         notes: notes.trim() || undefined,
-        items: [
-          {
-            product: selectedProduct._id,
-            quantityIssued: 1,
-            serializedItemId: selectedSerialId || undefined,
-            issueCondition,
-          },
-        ],
+        items: [itemPayload],
       });
 
       const created: InternalUsage | undefined =
@@ -342,111 +368,206 @@ export default function NewRentalPage() {
           {/* 2. Instrument Selection */}
           <Card className="shadow-sm border-slate-200 dark:border-slate-800">
             <CardHeader className="pb-3 border-b border-slate-100 dark:border-slate-800/80">
-              <CardTitle className="text-xs font-bold uppercase tracking-wider text-slate-800 dark:text-slate-200 flex items-center gap-2">
-                <Music2 className="h-4 w-4 text-amber-500" />
-                <span>2. Select Instrument</span>
-              </CardTitle>
+              <div className="flex items-center justify-between">
+                <CardTitle className="text-xs font-bold uppercase tracking-wider text-slate-800 dark:text-slate-200 flex items-center gap-2">
+                  <Music2 className="h-4 w-4 text-amber-500" />
+                  <span>2. Instrument</span>
+                </CardTitle>
+                {/* Mode toggle — catalog vs manual entry */}
+                <div className="inline-flex rounded-lg border border-slate-200 dark:border-slate-700 overflow-hidden text-[11px] font-bold">
+                  <button
+                    type="button"
+                    onClick={() => setInstrumentMode('catalog')}
+                    className={`flex items-center gap-1.5 px-3 py-1.5 transition-colors ${
+                      instrumentMode === 'catalog'
+                        ? 'bg-amber-500 text-slate-950'
+                        : 'bg-white dark:bg-slate-900 text-slate-500 hover:text-slate-900 dark:hover:text-white'
+                    }`}
+                  >
+                    <Package className="h-3 w-3" />
+                    From Stock
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setInstrumentMode('manual')}
+                    className={`flex items-center gap-1.5 px-3 py-1.5 transition-colors ${
+                      instrumentMode === 'manual'
+                        ? 'bg-amber-500 text-slate-950'
+                        : 'bg-white dark:bg-slate-900 text-slate-500 hover:text-slate-900 dark:hover:text-white'
+                    }`}
+                  >
+                    <PenLine className="h-3 w-3" />
+                    Add Manually
+                  </button>
+                </div>
+              </div>
             </CardHeader>
             <CardContent className="pt-4 space-y-3.5">
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                  Instrument Model *
-                </label>
-                <select
-                  required
-                  value={selectedProductId}
-                  onChange={(e) => {
-                    setSelectedProductId(e.target.value);
-                    setSelectedSerialId('');
-                  }}
-                  className="w-full h-10 px-3 text-sm rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white"
-                >
-                  <option value="">-- Choose an Instrument from Stock --</option>
-                  {products
-                    .filter((p) => p.availableForSale > 0)
-                    .map((p) => (
-                      <option key={p._id} value={p._id}>
-                        {p.name} {p.color ? `[${p.color}] ` : ''}({p.brand || 'Stereobliss'}) — {p.availableForSale} in stock
-                      </option>
-                    ))}
-                </select>
-              </div>
 
-              {selectedProduct && (
-                <div className="p-3 rounded-xl bg-amber-500/5 dark:bg-amber-950/20 border border-amber-500/30 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  <div className="space-y-0.5">
-                    <div className="text-xs font-bold text-slate-900 dark:text-white flex items-center gap-2">
-                      <span>{selectedProduct.name}</span>
-                      {selectedProduct.brand && (
-                        <span className="text-[10px] px-2 py-0.5 rounded bg-amber-500/10 text-amber-700 dark:text-amber-400 font-bold">
-                          {selectedProduct.brand}
-                        </span>
-                      )}
-                    </div>
-                    <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                      SKU: <span className="font-mono">{selectedProduct.sku}</span> • Available In Stock:{' '}
-                      <span className="font-semibold text-emerald-600 dark:text-emerald-400">
-                        {selectedProduct.availableForSale} unit(s)
-                      </span>
-                    </div>
-                  </div>
-                  <div className="sm:text-right shrink-0 p-2 sm:p-0 rounded-lg bg-white/70 dark:bg-slate-900/70 sm:bg-transparent">
-                    <span className="text-[10px] uppercase font-bold text-slate-500 dark:text-slate-400 block tracking-wider">
-                      Instrument Cost / Retail Value
-                    </span>
-                    <span className="text-base font-black font-mono text-slate-900 dark:text-white">
-                      {instrumentRetailPrice > 0 ? formatCurrency(instrumentRetailPrice) : 'Not specified'}
-                    </span>
-                  </div>
-                </div>
-              )}
-
-              {isSerializedMissing && (
-                <div className="p-3 rounded-lg bg-amber-500/10 border border-amber-500/30 text-amber-700 dark:text-amber-400 text-xs font-medium flex items-center gap-2">
-                  <AlertTriangle className="h-4 w-4 shrink-0 text-amber-500" />
-                  <span>All units for this instrument are currently rented out. Please choose another instrument.</span>
-                </div>
-              )}
-
-              {selectedProduct && (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3 rounded-lg bg-slate-50 dark:bg-slate-900/50 border border-slate-200 dark:border-slate-800">
+              {/* ── MODE A: From store stock catalog ─────────────────────── */}
+              {instrumentMode === 'catalog' && (
+                <>
                   <div>
-                    <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-400 mb-1 uppercase tracking-wider">
-                      Assigned Serial Asset Unit
-                    </label>
-                    {productSerials.length > 0 ? (
-                      <select
-                        value={selectedSerialId}
-                        onChange={(e) => setSelectedSerialId(e.target.value)}
-                        className="w-full h-8 px-2 text-xs font-mono font-bold rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-amber-500"
-                      >
-                        {productSerials.map((s) => (
-                          <option key={s._id} value={s._id}>
-                            {s.assetId} {s.manufacturerSerial ? `(SN: ${s.manufacturerSerial})` : ''}
-                          </option>
-                        ))}
-                      </select>
-                    ) : (
-                      <span className="text-xs text-slate-400 font-medium">Standard batch stock</span>
-                    )}
-                  </div>
-
-                  <div>
-                    <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-400 mb-1 uppercase tracking-wider">
-                      Condition at Issue
+                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                      Instrument Model *
                     </label>
                     <select
-                      value={issueCondition}
-                      onChange={(e) => setIssueCondition(e.target.value as any)}
-                      className="w-full h-8 px-2 text-xs font-semibold rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-white"
+                      value={selectedProductId}
+                      onChange={(e) => { setSelectedProductId(e.target.value); setSelectedSerialId(''); }}
+                      className="w-full h-10 px-3 text-sm rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white"
                     >
-                      <option value="NEW">Brand New</option>
-                      <option value="LIKE_NEW">Like New (Mint)</option>
-                      <option value="GOOD">Good (Tested &amp; Calibrated)</option>
-                      <option value="FAIR">Fair (Minor cosmetic wear)</option>
+                      <option value="">-- Choose an Instrument from Stock --</option>
+                      {products
+                        .filter((p) => p.availableForSale > 0)
+                        .map((p) => (
+                          <option key={p._id} value={p._id}>
+                            {p.name} {p.color ? `[${p.color}] ` : ''}({p.brand || 'Stereobliss'}) — {p.availableForSale} in stock
+                          </option>
+                        ))}
                     </select>
                   </div>
-                </div>
+
+                  {selectedProduct && (
+                    <div className="p-3 rounded-xl bg-amber-500/5 dark:bg-amber-950/20 border border-amber-500/30 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <div className="space-y-0.5">
+                        <div className="text-xs font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                          <span>{selectedProduct.name}</span>
+                          {selectedProduct.brand && (
+                            <span className="text-[10px] px-2 py-0.5 rounded bg-amber-500/10 text-amber-700 dark:text-amber-400 font-bold">
+                              {selectedProduct.brand}
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                          SKU: <span className="font-mono">{selectedProduct.sku}</span> • Available:{' '}
+                          <span className="font-semibold text-emerald-600 dark:text-emerald-400">
+                            {selectedProduct.availableForSale} unit(s)
+                          </span>
+                        </div>
+                      </div>
+                      <div className="sm:text-right shrink-0">
+                        <span className="text-[10px] uppercase font-bold text-slate-500 dark:text-slate-400 block tracking-wider">
+                          Retail Value
+                        </span>
+                        <span className="text-base font-black font-mono text-slate-900 dark:text-white">
+                          {instrumentRetailPrice > 0 ? formatCurrency(instrumentRetailPrice) : 'Not specified'}
+                        </span>
+                      </div>
+                    </div>
+                  )}
+
+                  {isSerializedMissing && (
+                    <div className="p-3 rounded-lg bg-amber-500/10 border border-amber-500/30 text-amber-700 dark:text-amber-400 text-xs font-medium flex items-center gap-2">
+                      <AlertTriangle className="h-4 w-4 shrink-0 text-amber-500" />
+                      <span>All units for this instrument are currently rented out. Please choose another instrument.</span>
+                    </div>
+                  )}
+
+                  {selectedProduct && (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3 rounded-lg bg-slate-50 dark:bg-slate-900/50 border border-slate-200 dark:border-slate-800">
+                      <div>
+                        <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-400 mb-1 uppercase tracking-wider">
+                          Assigned Serial Asset Unit
+                        </label>
+                        {productSerials.length > 0 ? (
+                          <select
+                            value={selectedSerialId}
+                            onChange={(e) => setSelectedSerialId(e.target.value)}
+                            className="w-full h-8 px-2 text-xs font-mono font-bold rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-amber-500"
+                          >
+                            {productSerials.map((s) => (
+                              <option key={s._id} value={s._id}>
+                                {s.assetId} {s.manufacturerSerial ? `(SN: ${s.manufacturerSerial})` : ''}
+                              </option>
+                            ))}
+                          </select>
+                        ) : (
+                          <span className="text-xs text-slate-400 font-medium">Standard batch stock</span>
+                        )}
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-400 mb-1 uppercase tracking-wider">
+                          Condition at Issue
+                        </label>
+                        <select
+                          value={issueCondition}
+                          onChange={(e) => setIssueCondition(e.target.value as any)}
+                          className="w-full h-8 px-2 text-xs font-semibold rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-white"
+                        >
+                          <option value="NEW">Brand New</option>
+                          <option value="LIKE_NEW">Like New (Mint)</option>
+                          <option value="GOOD">Good (Tested &amp; Calibrated)</option>
+                          <option value="FAIR">Fair (Minor cosmetic wear)</option>
+                        </select>
+                      </div>
+                    </div>
+                  )}
+                </>
+              )}
+
+              {/* ── MODE B: Manually entered instrument ──────────────────── */}
+              {/* Completely separate from the product catalog.             */}
+              {/* No stock is decremented. No dashboard valuation affected. */}
+              {instrumentMode === 'manual' && (
+                <>
+                  <div className="p-3 rounded-lg bg-indigo-500/8 dark:bg-indigo-950/20 border border-indigo-500/20 text-xs text-indigo-700 dark:text-indigo-300 flex items-start gap-2">
+                    <PenLine className="h-3.5 w-3.5 shrink-0 mt-0.5 text-indigo-500" />
+                    <span>
+                      This instrument is <strong>not from store stock</strong> — it stays entirely separate from your product catalog, inventory counts, and financial reports.
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div className="sm:col-span-2">
+                      <Input
+                        label="Instrument Name *"
+                        placeholder="e.g. Yamaha YFL-222 Flute"
+                        value={adHocName}
+                        onChange={(e) => setAdHocName(e.target.value)}
+                      />
+                    </div>
+                    <Input
+                      label="Brand (optional)"
+                      placeholder="e.g. Yamaha"
+                      value={adHocBrand}
+                      onChange={(e) => setAdHocBrand(e.target.value)}
+                    />
+                    <Input
+                      label="Serial / Asset No. (optional)"
+                      placeholder="e.g. YFL-222-SN001"
+                      value={adHocSerial}
+                      onChange={(e) => setAdHocSerial(e.target.value)}
+                    />
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                        Estimated Value (₹) — optional
+                      </label>
+                      <input
+                        type="number"
+                        min="0"
+                        placeholder="e.g. 15000"
+                        value={adHocValue || ''}
+                        onChange={(e) => setAdHocValue(parseFloat(e.target.value) || 0)}
+                        className="w-full h-10 px-3 text-sm rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-400 mb-1 uppercase tracking-wider">
+                        Condition at Issue
+                      </label>
+                      <select
+                        value={issueCondition}
+                        onChange={(e) => setIssueCondition(e.target.value as any)}
+                        className="w-full h-10 px-3 text-sm rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white"
+                      >
+                        <option value="NEW">Brand New</option>
+                        <option value="LIKE_NEW">Like New (Mint)</option>
+                        <option value="GOOD">Good (Tested &amp; Calibrated)</option>
+                        <option value="FAIR">Fair (Minor cosmetic wear)</option>
+                      </select>
+                    </div>
+                  </div>
+                </>
               )}
             </CardContent>
           </Card>
