@@ -49,14 +49,20 @@ import {
   PackagePlus,
   Receipt,
   TrendingUp,
+  Trash2,
 } from 'lucide-react';
 
 export default function UsagePage() {
-  const { canIssueUsage } = useAuth();
+  const { canIssueUsage, isSuperAdmin } = useAuth();
   const [usages, setUsages] = useState<InternalUsage[]>([]);
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'ACTIVE' | 'OVERDUE' | 'RETURNED'>('ALL');
   const [search, setSearch] = useState('');
   const [isLoading, setIsLoading] = useState(true);
+
+  // Delete rental agreement (SuperAdmin only)
+  const [deletingUsage, setDeletingUsage] = useState<InternalUsage | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState('');
 
   // Rental-only KPI stats — fetched from /usage/stats (never from /reports/dashboard)
   const [rentalStats, setRentalStats] = useState<{
@@ -190,6 +196,23 @@ export default function UsagePage() {
       console.error('Failed to load internal usages:', err);
     } finally {
       setIsLoading(false);
+    }
+  };
+
+  // Delete rental agreement handler (SuperAdmin only)
+  const handleDeleteUsage = async () => {
+    if (!deletingUsage) return;
+    setIsDeleting(true);
+    setDeleteError('');
+    try {
+      await api.delete(`/usage/${deletingUsage._id}`);
+      setUsages((prev) => prev.filter((u) => u._id !== deletingUsage._id));
+      setDeletingUsage(null);
+      fetchUsages();
+    } catch (err: any) {
+      setDeleteError(err.message || 'Failed to delete rental agreement.');
+    } finally {
+      setIsDeleting(false);
     }
   };
 
@@ -1614,6 +1637,19 @@ export default function UsagePage() {
                               >
                                 <Receipt className="h-3 w-3" />
                                 <span>Refund Mail</span>
+                              </Button>
+                            )}
+
+                            {/* Delete — SuperAdmin only */}
+                            {isSuperAdmin() && (
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                onClick={() => { setDeleteError(''); setDeletingUsage(u); }}
+                                className="h-7 w-7 p-0 text-rose-400 hover:text-rose-600 border-rose-300/40 hover:border-rose-500 hover:bg-rose-500/10 dark:border-rose-800/50 cursor-pointer"
+                                title="Delete this rental agreement"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
                               </Button>
                             )}
                           </div>
@@ -4022,6 +4058,60 @@ export default function UsagePage() {
             </Button>
           </div>
         </div>
+      </Modal>
+
+      {/* ── Delete Rental Agreement Modal (SuperAdmin only) ── */}
+      <Modal
+        isOpen={!!deletingUsage}
+        onClose={() => setDeletingUsage(null)}
+        title={`Delete Agreement — ${deletingUsage?.issueReference || ''}`}
+        description="This permanently removes the rental record. This cannot be undone."
+        maxWidth="sm"
+      >
+        {deletingUsage && (
+          <div className="space-y-4">
+            {deleteError && (
+              <div className="rounded-lg bg-rose-500/10 border border-rose-500/20 p-2.5 text-xs font-semibold text-rose-500">
+                {deleteError}
+              </div>
+            )}
+
+            <div className="rounded-lg bg-slate-100 dark:bg-slate-800/60 p-3 text-xs space-y-1.5">
+              <div className="flex justify-between">
+                <span className="text-slate-500">Agreement Ref:</span>
+                <span className="font-mono font-bold text-amber-500">{deletingUsage.issueReference}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-500">Customer:</span>
+                <span className="font-semibold">{deletingUsage.assignedPerson}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-500">Status:</span>
+                <span className="font-semibold">{deletingUsage.status}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-500">Monthly Rent:</span>
+                <span className="font-semibold">{formatCurrency(deletingUsage.monthlyRent || 0)}</span>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-between pt-2 border-t border-slate-200 dark:border-slate-800">
+              <Button variant="outline" size="sm" onClick={() => setDeletingUsage(null)}>
+                Cancel
+              </Button>
+              <Button
+                variant="default"
+                size="sm"
+                isLoading={isDeleting}
+                onClick={handleDeleteUsage}
+                className="gap-1.5 bg-rose-500 hover:bg-rose-600 text-white font-bold border-0"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                Delete
+              </Button>
+            </div>
+          </div>
+        )}
       </Modal>
     </div>
   );
