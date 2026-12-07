@@ -50,6 +50,7 @@ import {
   Receipt,
   TrendingUp,
   Trash2,
+  MoreVertical,
 } from 'lucide-react';
 
 export default function UsagePage() {
@@ -63,6 +64,9 @@ export default function UsagePage() {
   const [deletingUsage, setDeletingUsage] = useState<InternalUsage | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState('');
+
+  // Row action overflow menu
+  const [openRowMenuId, setOpenRowMenuId] = useState<string | null>(null);
 
   // Rental-only KPI stats — fetched from /usage/stats (never from /reports/dashboard)
   const [rentalStats, setRentalStats] = useState<{
@@ -675,23 +679,27 @@ export default function UsagePage() {
 
     try {
       const currentUsageToRefund = returnModalUsage;
-      const itemsPayload = returnModalUsage.items.map((item, idx) => {
-        const insp = inspectionOutcomes[idx] || {
-          condition: 'GOOD',
-          outcome: 'OK_TO_STOCK',
-          notes: '',
-        };
-        const remaining = item.quantityIssued - item.quantityReturned;
+      const itemsPayload = returnModalUsage.items
+        .map((item, idx) => {
+          const insp = inspectionOutcomes[idx] || {
+            condition: 'GOOD',
+            outcome: 'OK_TO_STOCK',
+            notes: '',
+          };
+          const remaining = item.quantityIssued - item.quantityReturned;
+          const productId = (item.product as any)?._id || (item.product as any) || null;
 
-        return {
-          product: (item.product as any)._id || item.product,
-          quantityReturned: remaining,
-          serializedItemId: (item.serializedItemId as any)?._id || item.serializedItemId,
-          returnCondition: insp.condition,
-          inspectionOutcome: insp.outcome,
-          inspectionNotes: insp.notes || undefined,
-        };
-      });
+          return {
+            product: productId,
+            quantityReturned: remaining,
+            serializedItemId: (item.serializedItemId as any)?._id || item.serializedItemId,
+            returnCondition: insp.condition,
+            inspectionOutcome: insp.outcome,
+            inspectionNotes: insp.notes || undefined,
+          };
+        })
+        // Ad-hoc instruments have no catalog product — skip them from the stock-restore payload
+        .filter((it) => !!it.product);
 
       const res = await api.post<{ success: boolean; usage?: InternalUsage; data?: { usage: InternalUsage; emailSent?: boolean; recipient?: string } }>(
         `/usage/${returnModalUsage._id}/return`,
@@ -1528,130 +1536,151 @@ export default function UsagePage() {
                           )}
                         </td>
 
-                        {/* 8. Actions Bar — Two Separate Return & Refund Operations */}
+                        {/* 8. Actions Bar */}
                         <td className="py-2 px-3 text-right whitespace-nowrap align-middle">
                           <div className="flex items-center justify-end gap-1.5">
-                            {/* Button 1: Add Again to Inventory (Return Inspection) */}
+
+                            {/* PRIMARY: Ledger — always visible */}
+                            <Button
+                              size="sm"
+                              variant="default"
+                              onClick={() => openLedgerModal(u)}
+                              className="h-7 px-2.5 text-[11px] font-bold gap-1 bg-amber-500 hover:bg-amber-600 text-slate-950 shadow-sm cursor-pointer"
+                            >
+                              <CreditCard className="h-3 w-3" />
+                              <span>Ledger</span>
+                            </Button>
+
+                            {/* PRIMARY: Return to Stock — active agreements only */}
                             {!isReturned && canIssueUsage() && (
                               <Button
                                 size="sm"
                                 variant="outline"
                                 onClick={() => openReturnModal(u)}
                                 className="h-7 px-2 text-[11px] font-bold gap-1 text-teal-600 dark:text-teal-400 border-teal-500/40 hover:bg-teal-500/10 hover:border-teal-500 shadow-xs cursor-pointer"
-                                title="1. Inspect equipment condition & add again to active inventory"
                               >
                                 <PackagePlus className="h-3.5 w-3.5" />
-                                <span>Add to Stock</span>
+                                <span>Return</span>
                               </Button>
                             )}
 
-                            {/* Button 2: Refund Deposit (Separate Accounting Process) */}
+                            {/* PRIMARY: Refund Deposit — when deposit balance exists */}
                             {((u.depositBalance ?? 0) > 0 || (u.securityDeposit ?? 0) > 0) &&
-                              u.depositRefundStatus !== 'REFUNDED' &&
-                              canIssueUsage() && (
-                                <Button
-                                  size="sm"
-                                  variant="outline"
-                                  onClick={() => openRefundModal(u)}
-                                  className={`h-7 px-2 text-[11px] font-bold gap-1 shadow-xs cursor-pointer ${
-                                    isReturned
-                                      ? 'bg-amber-500/15 text-amber-500 border-amber-500/50 hover:bg-amber-500/25'
-                                      : 'text-indigo-400 border-indigo-500/40 hover:bg-indigo-500/10 hover:border-indigo-500'
-                                  }`}
-                                  title={`2. Refund security deposit (${formatCurrency(typeof u.depositBalance === 'number' ? u.depositBalance : (u.securityDeposit || 0))} available)`}
-                                >
-                                  <Coins className="h-3.5 w-3.5" />
-                                  <span>Refund Deposit</span>
-                                </Button>
+                              u.depositRefundStatus !== 'REFUNDED' && canIssueUsage() && (
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                onClick={() => openRefundModal(u)}
+                                className={`h-7 px-2 text-[11px] font-bold gap-1 shadow-xs cursor-pointer ${
+                                  isReturned
+                                    ? 'bg-amber-500/15 text-amber-500 border-amber-500/50 hover:bg-amber-500/25'
+                                    : 'text-indigo-400 border-indigo-500/40 hover:bg-indigo-500/10 hover:border-indigo-500'
+                                }`}
+                              >
+                                <Coins className="h-3.5 w-3.5" />
+                                <span>Refund</span>
+                              </Button>
+                            )}
+
+                            {/* SECONDARY: kebab menu for less-common actions */}
+                            <div className="relative">
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                onClick={() => setOpenRowMenuId(openRowMenuId === u._id ? null : u._id)}
+                                className="h-7 w-7 p-0 border-slate-300 dark:border-slate-700 text-slate-500 hover:text-slate-900 dark:hover:text-white cursor-pointer"
+                                title="More actions"
+                              >
+                                <MoreVertical className="h-3.5 w-3.5" />
+                              </Button>
+
+                              {openRowMenuId === u._id && (
+                                <>
+                                  {/* Click-away overlay */}
+                                  <div
+                                    className="fixed inset-0 z-40"
+                                    onClick={() => setOpenRowMenuId(null)}
+                                  />
+                                  <div className="absolute right-0 top-8 z-50 w-48 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-xl py-1 text-xs">
+                                    {/* Edit Agreement */}
+                                    {!isReturned && canIssueUsage() && (
+                                      <button
+                                        type="button"
+                                        onClick={() => { setOpenRowMenuId(null); openEditAgreementModal(u); }}
+                                        className="flex items-center gap-2.5 w-full px-3 py-2 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300 font-medium"
+                                      >
+                                        <Pencil className="h-3.5 w-3.5 text-blue-500" />
+                                        Edit Agreement
+                                      </button>
+                                    )}
+
+                                    {/* Extend Deadline */}
+                                    {!isReturned && canIssueUsage() && (
+                                      <button
+                                        type="button"
+                                        onClick={() => { setOpenRowMenuId(null); openExtendModal(u); }}
+                                        className="flex items-center gap-2.5 w-full px-3 py-2 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300 font-medium"
+                                      >
+                                        <CalendarPlus className="h-3.5 w-3.5 text-amber-500" />
+                                        Extend Deadline
+                                      </button>
+                                    )}
+
+                                    {/* Send Reminder */}
+                                    {!isReturned && (
+                                      <button
+                                        type="button"
+                                        onClick={() => { setOpenRowMenuId(null); handleSendReminder(u); }}
+                                        className="flex items-center gap-2.5 w-full px-3 py-2 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300 font-medium"
+                                      >
+                                        <Mail className="h-3.5 w-3.5 text-indigo-500" />
+                                        Send Reminder
+                                      </button>
+                                    )}
+
+                                    {/* Resend Return Email */}
+                                    {isReturned && u.customerEmail && (
+                                      <button
+                                        type="button"
+                                        onClick={() => { setOpenRowMenuId(null); handleResendReturnConfirmation(u); }}
+                                        className="flex items-center gap-2.5 w-full px-3 py-2 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300 font-medium"
+                                      >
+                                        <Mail className="h-3.5 w-3.5 text-teal-500" />
+                                        Resend Return Mail
+                                      </button>
+                                    )}
+
+                                    {/* Resend Refund Receipt */}
+                                    {u.depositRefundStatus === 'REFUNDED' && u.customerEmail && (
+                                      <button
+                                        type="button"
+                                        onClick={() => { setOpenRowMenuId(null); handleResendRefundReceipt(u); }}
+                                        className="flex items-center gap-2.5 w-full px-3 py-2 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300 font-medium"
+                                      >
+                                        <Receipt className="h-3.5 w-3.5 text-emerald-500" />
+                                        Resend Refund Mail
+                                      </button>
+                                    )}
+
+                                    {/* Delete — SuperAdmin only */}
+                                    {isSuperAdmin() && (
+                                      <>
+                                        <div className="border-t border-slate-200 dark:border-slate-700 my-1" />
+                                        <button
+                                          type="button"
+                                          onClick={() => { setOpenRowMenuId(null); setDeleteError(''); setDeletingUsage(u); }}
+                                          className="flex items-center gap-2.5 w-full px-3 py-2 hover:bg-rose-50 dark:hover:bg-rose-950/30 text-rose-600 dark:text-rose-400 font-medium"
+                                        >
+                                          <Trash2 className="h-3.5 w-3.5" />
+                                          Delete Record
+                                        </button>
+                                      </>
+                                    )}
+                                  </div>
+                                </>
                               )}
+                            </div>
 
-                            {/* Track Rent & Monthly Ledger button */}
-                            <Button
-                              size="sm"
-                              variant="default"
-                              onClick={() => openLedgerModal(u)}
-                              className="h-7 px-2.5 text-[11px] font-bold gap-1 bg-amber-500 hover:bg-amber-600 text-slate-950 shadow-sm cursor-pointer"
-                              title="Track Monthly Rent Payments & Ledger"
-                            >
-                              <CreditCard className="h-3 w-3" />
-                              <span>Ledger</span>
-                            </Button>
-
-                            {/* Secondary Actions as compact icon buttons with clear tooltips */}
-                            {!isReturned && canIssueUsage() && (
-                              <Button
-                                size="sm"
-                                variant="outline"
-                                onClick={() => openEditAgreementModal(u)}
-                                className="h-7 w-7 p-0 text-blue-400 hover:text-blue-300 border-slate-300 dark:border-slate-800 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
-                                title="Edit Rental Agreement Terms & Tenure"
-                              >
-                                <Pencil className="h-3.5 w-3.5" />
-                              </Button>
-                            )}
-
-                            {!isReturned && (
-                              <Button
-                                size="sm"
-                                variant="outline"
-                                onClick={() => handleSendReminder(u)}
-                                className="h-7 w-7 p-0 text-indigo-400 hover:text-indigo-300 border-slate-300 dark:border-slate-800 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
-                                title="Send Email Due Reminder"
-                              >
-                                <Mail className="h-3.5 w-3.5" />
-                              </Button>
-                            )}
-
-                            {!isReturned && canIssueUsage() && (
-                              <Button
-                                size="sm"
-                                variant="outline"
-                                onClick={() => openExtendModal(u)}
-                                className="h-7 w-7 p-0 text-slate-400 hover:text-white border-slate-300 dark:border-slate-800 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
-                                title="Extend Duration / Renewal Deadline"
-                              >
-                                <CalendarPlus className="h-3.5 w-3.5" />
-                              </Button>
-                            )}
-
-                            {isReturned && u.customerEmail && (
-                              <Button
-                                size="sm"
-                                variant="outline"
-                                onClick={() => handleResendReturnConfirmation(u)}
-                                className="h-7 px-2 text-[11px] font-semibold gap-1 text-teal-600 dark:text-teal-400 border-teal-500/30 hover:bg-teal-500/10 cursor-pointer"
-                                title={`Resend Equipment Return & Restocking Receipt to ${u.customerEmail}`}
-                              >
-                                <Mail className="h-3 w-3" />
-                                <span>Return Mail</span>
-                              </Button>
-                            )}
-
-                            {u.depositRefundStatus === 'REFUNDED' && u.customerEmail && (
-                              <Button
-                                size="sm"
-                                variant="outline"
-                                onClick={() => handleResendRefundReceipt(u)}
-                                className="h-7 px-2 text-[11px] font-semibold gap-1 text-emerald-600 dark:text-emerald-400 border-emerald-500/30 hover:bg-emerald-500/10 cursor-pointer"
-                                title={`Resend Security Deposit Refund Receipt to ${u.customerEmail}`}
-                              >
-                                <Receipt className="h-3 w-3" />
-                                <span>Refund Mail</span>
-                              </Button>
-                            )}
-
-                            {/* Delete — SuperAdmin only */}
-                            {isSuperAdmin() && (
-                              <Button
-                                size="sm"
-                                variant="outline"
-                                onClick={() => { setDeleteError(''); setDeletingUsage(u); }}
-                                className="h-7 w-7 p-0 text-rose-400 hover:text-rose-600 border-rose-300/40 hover:border-rose-500 hover:bg-rose-500/10 dark:border-rose-800/50 cursor-pointer"
-                                title="Delete this rental agreement"
-                              >
-                                <Trash2 className="h-3.5 w-3.5" />
-                              </Button>
-                            )}
                           </div>
                         </td>
                       </tr>
@@ -2971,59 +3000,63 @@ export default function UsagePage() {
                   >
                     <div className="flex justify-between items-center text-xs">
                       <span className="font-bold text-slate-900 dark:text-white">
-                        {item.product?.name}
+                        {(item.product as any)?.name
+                          || (item as any).adHocInstrumentName
+                          || 'Manual Instrument'}
+                        {(item as any).adHocInstrumentName && (
+                          <span className="ml-1.5 text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-indigo-500/15 text-indigo-500 border border-indigo-500/20">
+                            Ad-hoc
+                          </span>
+                        )}
                       </span>
                       {item.serializedItemId && (
                         <span className="font-mono font-bold text-amber-500">
                           Asset ID: {(item.serializedItemId as any).assetId || 'Serialized'}
                         </span>
                       )}
+                      {!(item as any).product && (item as any).adHocInstrumentSerial && (
+                        <span className="font-mono text-xs text-slate-400">
+                          Serial: {(item as any).adHocInstrumentSerial}
+                        </span>
+                      )}
                     </div>
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-                      <div className="space-y-1">
-                        <label className="font-semibold text-slate-500">Return Condition *</label>
-                        <select
-                          value={insp.condition}
-                          onChange={(e) => {
-                            setInspectionOutcomes({
-                              ...inspectionOutcomes,
-                              [idx]: { ...insp, condition: e.target.value },
-                            });
-                          }}
-                          className="w-full h-9 px-2 rounded-lg border border-slate-300 dark:border-slate-800 bg-transparent"
-                        >
-                          <option value="MINT">MINT (Like New)</option>
-                          <option value="GOOD">GOOD (Normal Wear)</option>
-                          <option value="FAIR">FAIR (Needs Setup / Strings)</option>
-                          <option value="POOR">POOR (Requires Luthier Repair)</option>
-                          <option value="DAMAGED">DAMAGED (Cracked / Broken)</option>
-                        </select>
-                      </div>
-
-                      <div className="space-y-1">
-                        <label className="font-semibold text-slate-500">Inspection Outcome *</label>
-                        <select
-                          value={insp.outcome}
-                          onChange={(e) => {
-                            setInspectionOutcomes({
-                              ...inspectionOutcomes,
-                              [idx]: { ...insp, outcome: e.target.value as any },
-                            });
-                          }}
-                          className="w-full h-9 px-2 rounded-lg border border-slate-300 dark:border-slate-800 bg-transparent font-bold text-amber-500"
-                        >
-                          <option value="OK_TO_STOCK">
-                            ✅ OK to Stock (Return to Available Pool)
-                          </option>
-                          <option value="NEEDS_MAINTENANCE">
-                            🔧 Needs Maintenance (Send for Repair)
-                          </option>
-                          <option value="QUARANTINE_DAMAGED">
-                            🚫 Quarantine / Damaged (Block from Sale)
-                          </option>
-                        </select>
-                      </div>
+                      {/* Ad-hoc items have no stock to restore — show a simple note */}
+                      {!(item as any).product && (item as any).adHocInstrumentName ? (
+                        <div className="sm:col-span-2 p-2.5 rounded-lg bg-indigo-500/8 border border-indigo-500/20 text-xs text-indigo-700 dark:text-indigo-300">
+                          This is a manually-entered instrument — no inventory changes will be made. The agreement will be marked as returned.
+                        </div>
+                      ) : (
+                        <>
+                          <div className="space-y-1">
+                            <label className="font-semibold text-slate-500">Return Condition *</label>
+                            <select
+                              value={insp.condition}
+                              onChange={(e) => setInspectionOutcomes({ ...inspectionOutcomes, [idx]: { ...insp, condition: e.target.value } })}
+                              className="w-full h-9 px-2 rounded-lg border border-slate-300 dark:border-slate-800 bg-transparent"
+                            >
+                              <option value="MINT">MINT (Like New)</option>
+                              <option value="GOOD">GOOD (Normal Wear)</option>
+                              <option value="FAIR">FAIR (Needs Setup / Strings)</option>
+                              <option value="POOR">POOR (Requires Luthier Repair)</option>
+                              <option value="DAMAGED">DAMAGED (Cracked / Broken)</option>
+                            </select>
+                          </div>
+                          <div className="space-y-1">
+                            <label className="font-semibold text-slate-500">Inspection Outcome *</label>
+                            <select
+                              value={insp.outcome}
+                              onChange={(e) => setInspectionOutcomes({ ...inspectionOutcomes, [idx]: { ...insp, outcome: e.target.value as any } })}
+                              className="w-full h-9 px-2 rounded-lg border border-slate-300 dark:border-slate-800 bg-transparent font-bold text-amber-500"
+                            >
+                              <option value="OK_TO_STOCK">✅ OK to Stock (Return to Available Pool)</option>
+                              <option value="NEEDS_MAINTENANCE">🔧 Needs Maintenance (Send for Repair)</option>
+                              <option value="QUARANTINE_DAMAGED">🚫 Quarantine / Damaged (Block from Sale)</option>
+                            </select>
+                          </div>
+                        </>
+                      )}
                     </div>
 
                     <Input
