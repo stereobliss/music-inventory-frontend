@@ -50,7 +50,7 @@ export default function NewRentalPage() {
   const [adHocModel, setAdHocModel] = useState('');        // Model Number
   const [adHocColour, setAdHocColour] = useState('');      // Colour
   const [adHocCode, setAdHocCode] = useState('');          // Code
-  const [issueCondition, setIssueCondition] = useState<'NEW' | 'LIKE_NEW' | 'GOOD' | 'FAIR'>('GOOD');
+  const [issueCondition, setIssueCondition] = useState<'NEW' | 'MINT' | 'GOOD' | 'FAIR'>('GOOD');
 
   // 3. Rental Plan & Dates
   const [startDateInput, setStartDateInput] = useState<string>(() => {
@@ -188,7 +188,12 @@ export default function NewRentalPage() {
       setFormSuccess(`Rental agreement #${created?.issueReference || ''} created successfully! Redirecting...`);
       setTimeout(() => { router.push('/usage'); }, 1000);
     } catch (err: any) {
-      setFormError(err.message || 'Failed to create instrument rental agreement.');
+      // Surface Zod validation details if present (backend returns details array on 400)
+      const details = err?.details as Array<{ field: string; message: string }> | undefined;
+      const detailMsg = details?.length
+        ? `Validation: ${details.map((d) => `${d.field} — ${d.message}`).join('; ')}`
+        : null;
+      setFormError(detailMsg || err.message || 'Failed to create instrument rental agreement.');
     } finally {
       setIsSubmitting(false);
     }
@@ -309,7 +314,7 @@ export default function NewRentalPage() {
                   className="w-full h-10 px-3 text-sm rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white"
                 >
                   <option value="NEW">Brand New</option>
-                  <option value="LIKE_NEW">Like New (Mint)</option>
+                  <option value="MINT">Like New (Mint)</option>
                   <option value="GOOD">Good (Tested &amp; Calibrated)</option>
                   <option value="FAIR">Fair (Minor cosmetic wear)</option>
                 </select>
