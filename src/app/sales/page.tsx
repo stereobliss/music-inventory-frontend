@@ -2011,7 +2011,7 @@ export default function SalesPage() {
                   <span>Tax Invoice &amp; Receipt Email (Automatic)</span>
                 </span>
                 <span className="text-[10px] font-semibold text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded-full border border-emerald-500/20">
-                  Resend + Nodemailer Active
+                  Resend Active
                 </span>
               </div>
               <label className="flex items-start gap-2.5 cursor-pointer pt-1">

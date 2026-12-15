@@ -29,11 +29,10 @@ import {
   FileText,
   BadgeCheck,
   Zap,
-  Server,
 } from 'lucide-react';
 
 interface EmailEngineStatus {
-  activeEngine: 'RESEND' | 'NODEMAILER' | 'SIMULATED';
+  activeEngine: 'RESEND' | 'SIMULATED';
   resend: {
     configured: boolean;
     apiKeyMasked: string | null;
@@ -42,13 +41,6 @@ interface EmailEngineStatus {
     remainingToday: number;
     quotaExhausted: boolean;
     exhaustedReason?: string;
-    lastFailoverAt?: string;
-  };
-  nodemailer: {
-    configured: boolean;
-    transportType: string;
-    host: string;
-    userMasked: string | null;
   };
 }
 
@@ -196,18 +188,13 @@ export default function SettingsPage() {
         recipientEmail: testEmailRecipient.trim(),
       });
       const provider = res?.data?.provider || 'RESEND';
-      const failoverFrom = res?.data?.failoverFrom;
-      const engineNote = failoverFrom
-        ? `Delivered via Nodemailer SMTP (Auto-Failover from Resend: ${res?.data?.failoverReason || 'Quota reached'})`
-        : provider === 'RESEND'
-        ? `Delivered via Resend API (Primary Engine)`
-        : provider === 'NODEMAILER'
-        ? `Delivered via Nodemailer SMTP`
-        : `Delivered via Simulated Engine`;
+      const engineNote = provider === 'RESEND'
+        ? 'Delivered via Resend API'
+        : 'Simulated (configure RESEND_API_KEY to enable live dispatch)';
 
       setTestEmailResult({
         success: true,
-        message: `✅ Test email successfully dispatched to ${testEmailRecipient.trim()}! [${engineNote}]`,
+        message: `✅ Test email dispatched to ${testEmailRecipient.trim()}! [${engineNote}]`,
       });
 
       // Refresh live email status
@@ -289,90 +276,61 @@ export default function SettingsPage() {
           </div>
         </CardHeader>
         <CardContent className="pt-5 space-y-6">
-          {/* Dual-Engine Architecture Status Bar */}
+          {/* Email Engine Status Bar — Resend only */}
           <div className="p-4 rounded-xl bg-slate-50/80 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800 space-y-3">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <Zap className="h-4 w-4 text-amber-500 shrink-0" />
                 <span className="font-extrabold text-xs uppercase tracking-wider text-slate-900 dark:text-white">
-                  Dual-Engine Email Router Architecture
+                  Email Engine — Resend API
                 </span>
               </div>
-              <div className="flex items-center gap-1.5 flex-wrap">
-                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/20">
-                  Primary: Resend API
-                </span>
-                <span className="text-slate-400 text-xs">→</span>
-                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20">
-                  Auto-Failover: Nodemailer SMTP
-                </span>
-              </div>
+              <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                emailStatus?.resend.quotaExhausted
+                  ? 'bg-rose-500/10 text-rose-500 border-rose-500/20'
+                  : emailStatus?.resend.configured
+                  ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20'
+                  : 'bg-slate-100 dark:bg-slate-800 text-slate-400 border-slate-200 dark:border-slate-700'
+              }`}>
+                {emailStatus?.resend.quotaExhausted
+                  ? 'Daily Limit Reached'
+                  : emailStatus?.resend.configured
+                  ? '✓ Active'
+                  : 'Set RESEND_API_KEY to enable'}
+              </span>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-              {/* Resend Engine Status Card */}
-              <div className="p-3 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 space-y-1.5">
-                <div className="flex items-center justify-between">
-                  <span className="font-bold text-slate-800 dark:text-slate-200 flex items-center gap-1.5">
-                    <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse"></span>
-                    <span>Resend API (Primary)</span>
-                  </span>
-                  <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${
-                    emailStatus?.resend.quotaExhausted
-                      ? 'bg-rose-500/10 text-rose-500 border border-rose-500/20'
-                      : emailStatus?.resend.configured
-                      ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20'
-                      : 'bg-slate-100 dark:bg-slate-800 text-slate-400'
-                  }`}>
-                    {emailStatus?.resend.quotaExhausted
-                      ? 'Daily Limit Reached'
-                      : emailStatus?.resend.configured
-                      ? 'Active & Fast'
-                      : 'Ready for API Key'}
-                  </span>
-                </div>
-                <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                  Daily Free Quota: <strong>{emailStatus?.resend.usedToday ?? 0} / {emailStatus?.resend.dailyQuota ?? 100}</strong> emails used today
-                </div>
-                <div className="w-full bg-slate-100 dark:bg-slate-800 h-1.5 rounded-full overflow-hidden">
-                  <div
-                    className={`h-full transition-all ${
-                      (emailStatus?.resend.usedToday ?? 0) >= (emailStatus?.resend.dailyQuota ?? 100)
-                        ? 'bg-rose-500'
-                        : 'bg-emerald-500'
-                    }`}
-                    style={{
-                      width: `${Math.min(100, (((emailStatus?.resend.usedToday ?? 0) / (emailStatus?.resend.dailyQuota ?? 100)) * 100))}%`,
-                    }}
-                  ></div>
-                </div>
+            <div className="p-3 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 space-y-2 text-xs">
+              <div className="flex items-center justify-between">
+                <span className="text-slate-500 dark:text-slate-400">
+                  Daily quota used:
+                </span>
+                <strong className="font-mono text-slate-900 dark:text-white">
+                  {emailStatus?.resend.usedToday ?? 0} / {emailStatus?.resend.dailyQuota ?? 100}
+                </strong>
               </div>
-
-              {/* Nodemailer Failover Card */}
-              <div className="p-3 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 space-y-1.5">
-                <div className="flex items-center justify-between">
-                  <span className="font-bold text-slate-800 dark:text-slate-200 flex items-center gap-1.5">
-                    <Server className="h-3.5 w-3.5 text-amber-500" />
-                    <span>Nodemailer SMTP (Failover)</span>
-                  </span>
-                  <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${
-                    emailStatus?.activeEngine === 'NODEMAILER'
-                      ? 'bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/30'
-                      : emailStatus?.nodemailer.configured
-                      ? 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
-                      : 'bg-slate-100 dark:bg-slate-800 text-slate-400'
-                  }`}>
-                    {emailStatus?.activeEngine === 'NODEMAILER'
-                      ? 'Active Engine'
-                      : emailStatus?.nodemailer.configured
-                      ? 'Standby Ready'
-                      : 'Configured via SMTP'}
-                  </span>
-                </div>
-                <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                  Auto-switch guarantee: Activates automatically when the 100 free Resend daily emails are exhausted or rate limited.
-                </div>
+              <div className="w-full bg-slate-100 dark:bg-slate-800 h-1.5 rounded-full overflow-hidden">
+                <div
+                  className={`h-full transition-all ${
+                    (emailStatus?.resend.usedToday ?? 0) >= (emailStatus?.resend.dailyQuota ?? 100)
+                      ? 'bg-rose-500'
+                      : 'bg-emerald-500'
+                  }`}
+                  style={{
+                    width: `${Math.min(100, (((emailStatus?.resend.usedToday ?? 0) / (emailStatus?.resend.dailyQuota ?? 100)) * 100))}%`,
+                  }}
+                />
               </div>
+              {emailStatus?.resend.apiKeyMasked && (
+                <div className="text-[11px] text-slate-500">
+                  API Key: <span className="font-mono">{emailStatus.resend.apiKeyMasked}</span>
+                </div>
+              )}
+              {emailStatus?.resend.quotaExhausted && (
+                <div className="text-[11px] text-rose-500 font-semibold">
+                  Quota exhausted — emails are simulated until tomorrow (UTC midnight reset).
+                </div>
+              )}
             </div>
           </div>
           {/* Notification Channels Grid */}
