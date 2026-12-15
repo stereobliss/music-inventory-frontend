@@ -177,19 +177,19 @@ export function NotificationBell() {
       <button
         type="button"
         onClick={() => setIsOpen(!isOpen)}
-        className="relative flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-700 shadow-xs transition-all hover:bg-slate-50 hover:text-amber-600 focus:outline-hidden focus:ring-2 focus:ring-amber-500/20 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800/80 dark:hover:text-amber-400"
+        className="relative flex h-10 w-10 items-center justify-center rounded-xl border-2 border-amber-500/40 bg-amber-500/8 dark:bg-amber-500/10 text-amber-600 dark:text-amber-400 shadow-sm transition-all hover:bg-amber-500/20 hover:border-amber-500/70 hover:scale-105 focus:outline-none focus:ring-2 focus:ring-amber-500/40 active:scale-95"
         title="Dues & Reminder Notifications"
         aria-label="Dues & Reminder Notifications"
       >
-        <Bell className="h-4 w-4" />
+        <Bell className="h-5 w-5" />
 
         {/* Badge Indicator — only shown if actual overdue or upcoming dues exist */}
         {totalCount > 0 && (
           <span
-            className={`absolute -top-1 -right-1 flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[10px] font-extrabold text-white shadow-xs ${
+            className={`absolute -top-1.5 -right-1.5 flex h-5 min-w-5 items-center justify-center rounded-full px-1 text-[10px] font-extrabold text-white shadow-md ring-2 ring-white dark:ring-slate-900 ${
               overdueCount > 0
-                ? 'bg-rose-500 ring-2 ring-white dark:ring-slate-900 animate-pulse'
-                : 'bg-amber-500 ring-2 ring-white dark:ring-slate-900'
+                ? 'bg-rose-500 animate-bounce'
+                : 'bg-amber-500 animate-pulse'
             }`}
           >
             {totalCount > 99 ? '99+' : totalCount}

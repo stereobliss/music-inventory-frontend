@@ -47,6 +47,7 @@ interface ReceiveItemLine {
   quantity: number;
   unitCost: number;
   sellingPrice: number;
+  hsnCode: string;
 }
 
 export default function IntakePage() {
@@ -68,7 +69,7 @@ export default function IntakePage() {
   const [receiveInvoiceRef, setReceiveInvoiceRef] = useState('');
   const [receiveNotes, setReceiveNotes] = useState('');
   const [receiveLines, setReceiveLines] = useState<ReceiveItemLine[]>([
-    { product: '', quantity: 1, unitCost: 0, sellingPrice: 0 },
+    { product: '', quantity: 1, unitCost: 0, sellingPrice: 0, hsnCode: '' },
   ]);
   const [receiveStockError, setReceiveStockError] = useState('');
   const [isSubmittingReceive, setIsSubmittingReceive] = useState(false);
@@ -152,7 +153,7 @@ export default function IntakePage() {
     if (locations.length > 0 && !receiveLocation) {
       setReceiveLocation(locations[0]._id);
     }
-    setReceiveLines([{ product: '', quantity: 1, unitCost: 0, sellingPrice: 0 }]);
+    setReceiveLines([{ product: '', quantity: 1, unitCost: 0, sellingPrice: 0, hsnCode: '' }]);
     setIsReceiveStockModalOpen(true);
   };
 
@@ -160,7 +161,7 @@ export default function IntakePage() {
   const handleAddReceiveLine = () => {
     setReceiveLines((prev) => [
       ...prev,
-      { product: '', quantity: 1, unitCost: 0, sellingPrice: 0 },
+      { product: '', quantity: 1, unitCost: 0, sellingPrice: 0, hsnCode: '' },
     ]);
   };
 
@@ -179,6 +180,8 @@ export default function IntakePage() {
       if (prod) {
         line.unitCost = prod.purchaseCost || 0;
         line.sellingPrice = prod.defaultSellingPrice || 0;
+        // Auto-fill HSN from product catalogue — no need to re-enter
+        line.hsnCode = (prod as any).hsnCode || '9202';
         // Auto-select supplier if not selected yet and product has a preferred supplier
         if (prod.supplier && !receiveSupplier) {
           const supId = typeof prod.supplier === 'string' ? prod.supplier : (prod.supplier as any)._id;
@@ -249,7 +252,7 @@ export default function IntakePage() {
       setIsReceiveStockModalOpen(false);
       setReceiveInvoiceRef('');
       setReceiveNotes('');
-      setReceiveLines([{ product: '', quantity: 1, unitCost: 0, sellingPrice: 0 }]);
+      setReceiveLines([{ product: '', quantity: 1, unitCost: 0, sellingPrice: 0, hsnCode: '' }]);
       setActiveTab('receipts');
       fetchData();
     } catch (err: any) {
@@ -885,13 +888,19 @@ export default function IntakePage() {
                         })()}
                       </div>
 
-                      {/* Line Total & Remove */}
+                      {/* Line Total & HSN + Remove */}
                       <div className="sm:col-span-2 flex items-center justify-between gap-2">
                         <div className="text-right flex-1">
                           <span className="text-[10px] text-slate-400 block">Line Total</span>
                           <span className="text-xs font-extrabold text-slate-900 dark:text-white">
                             {formatCurrency(lineTotal)}
                           </span>
+                          {/* Auto-fetched HSN from product catalogue */}
+                          {line.hsnCode && (
+                            <span className="text-[10px] font-mono text-amber-500 font-bold block mt-0.5">
+                              HSN: {line.hsnCode}
+                            </span>
+                          )}
                         </div>
                         {receiveLines.length > 1 && (
                           <button
