@@ -106,6 +106,9 @@ export default function InventoryPage() {
   const [search, setSearch] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('');
   const [isLoading, setIsLoading] = useState(true);
+  const [currentPage, setCurrentPage] = useState(1);
+  const PAGE_SIZE = 20;
+  const [pagination, setPagination] = useState<{ total: number; totalPages: number } | null>(null);
 
   // Modals & Details
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
@@ -150,7 +153,8 @@ export default function InventoryPage() {
 
   useEffect(() => {
     fetchMetadata();
-    fetchProducts();
+    setCurrentPage(1);
+    fetchProducts(1);
   }, [search, selectedCategory]);
 
   const fetchMetadata = async () => {
@@ -171,15 +175,19 @@ export default function InventoryPage() {
     }
   };
 
-  const fetchProducts = async () => {
+  const fetchProducts = async (page = currentPage) => {
     setIsLoading(true);
     try {
       const params = new URLSearchParams();
       if (search) params.set('search', search);
       if (selectedCategory) params.set('category', selectedCategory);
+      params.set('page', String(page));
+      params.set('limit', String(PAGE_SIZE));
 
-      const res = await api.get<{ items: Product[] }>(`/products?${params.toString()}`);
+      const res = await api.get<{ items: Product[]; pagination: { page: number; limit: number; total: number; totalPages: number } }>(`/products?${params.toString()}`);
       setProducts(res.items || []);
+      setPagination(res.pagination ?? null);
+      setCurrentPage(page);
     } catch (err) {
       console.error('Failed to load products:', err);
     } finally {
@@ -395,15 +403,23 @@ export default function InventoryPage() {
       <Card>
         <CardHeader className="p-4 border-b border-slate-100 dark:border-slate-800/80">
           <div className="flex flex-col sm:flex-row gap-3 items-center justify-between">
-            <div className="relative w-full sm:w-72">
-              <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
-              <input
-                type="text"
-                placeholder="Search by name, SKU, brand..."
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                className="w-full pl-9 pr-3 py-1.5 text-xs rounded-lg border border-slate-300 dark:border-slate-800 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-amber-500"
-              />
+            <div className="flex items-center gap-3">
+              <div className="relative w-full sm:w-72">
+                <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
+                <input
+                  type="text"
+                  placeholder="Search by name, SKU, brand..."
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  className="w-full pl-9 pr-3 py-1.5 text-xs rounded-lg border border-slate-300 dark:border-slate-800 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-amber-500"
+                />
+              </div>
+              {/* Product count pill */}
+              {pagination && (
+                <span className="shrink-0 text-xs font-semibold px-2.5 py-1 rounded-full bg-amber-500/10 text-amber-700 dark:text-amber-400 border border-amber-500/20 whitespace-nowrap">
+                  {pagination.total} product{pagination.total !== 1 ? 's' : ''} in catalogue
+                </span>
+              )}
             </div>
 
             <div className="flex flex-wrap gap-2 w-full sm:w-auto">
@@ -585,6 +601,73 @@ export default function InventoryPage() {
             </table>
           </div>
         </CardContent>
+
+        {/* Pagination bar */}
+        {pagination && pagination.totalPages > 1 && (
+          <div className="flex items-center justify-between px-4 py-3 border-t border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-800/30">
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              Showing{' '}
+              <span className="font-semibold text-slate-700 dark:text-slate-200">
+                {(currentPage - 1) * PAGE_SIZE + 1}–{Math.min(currentPage * PAGE_SIZE, pagination.total)}
+              </span>{' '}
+              of{' '}
+              <span className="font-semibold text-slate-700 dark:text-slate-200">{pagination.total}</span>{' '}
+              products
+            </p>
+
+            <div className="flex items-center gap-1">
+              {/* Prev */}
+              <button
+                type="button"
+                disabled={currentPage === 1 || isLoading}
+                onClick={() => fetchProducts(currentPage - 1)}
+                className="h-7 w-7 flex items-center justify-center rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-500 hover:text-slate-900 dark:hover:text-white hover:border-amber-400 disabled:opacity-40 disabled:cursor-not-allowed transition-colors text-xs font-bold"
+              >
+                ‹
+              </button>
+
+              {/* Page pills */}
+              {Array.from({ length: pagination.totalPages }, (_, i) => i + 1)
+                .filter(p => p === 1 || p === pagination.totalPages || Math.abs(p - currentPage) <= 1)
+                .reduce<(number | '…')[]>((acc, p, idx, arr) => {
+                  if (idx > 0 && typeof arr[idx - 1] === 'number' && (p as number) - (arr[idx - 1] as number) > 1) {
+                    acc.push('…');
+                  }
+                  acc.push(p);
+                  return acc;
+                }, [])
+                .map((p, i) =>
+                  p === '…' ? (
+                    <span key={`e-${i}`} className="h-7 w-7 flex items-center justify-center text-slate-400 text-xs">…</span>
+                  ) : (
+                    <button
+                      key={p}
+                      type="button"
+                      disabled={isLoading}
+                      onClick={() => fetchProducts(p as number)}
+                      className={`h-7 w-7 flex items-center justify-center rounded-md border text-xs font-bold transition-colors ${
+                        p === currentPage
+                          ? 'bg-amber-500 border-amber-500 text-slate-950 shadow-sm'
+                          : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-400 hover:border-amber-400 hover:text-slate-900 dark:hover:text-white'
+                      }`}
+                    >
+                      {p}
+                    </button>
+                  )
+                )}
+
+              {/* Next */}
+              <button
+                type="button"
+                disabled={currentPage === pagination.totalPages || isLoading}
+                onClick={() => fetchProducts(currentPage + 1)}
+                className="h-7 w-7 flex items-center justify-center rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-500 hover:text-slate-900 dark:hover:text-white hover:border-amber-400 disabled:opacity-40 disabled:cursor-not-allowed transition-colors text-xs font-bold"
+              >
+                ›
+              </button>
+            </div>
+          </div>
+        )}
       </Card>
 
       {/* QUICK STOCK ADJUST MODAL */}
