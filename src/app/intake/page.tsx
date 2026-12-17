@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { api } from '@/lib/api';
 import { Purchase, PurchaseReceipt, Supplier, Product, StockLocation, Category } from '@/lib/types';
 import { formatCurrency, formatDate, cn } from '@/lib/utils';
@@ -27,6 +27,8 @@ import {
   Calculator,
   Tag,
   Palette,
+  ChevronDown,
+  X,
 } from 'lucide-react';
 
 const POPULAR_BRANDS = [
@@ -69,8 +71,13 @@ export default function IntakePage() {
   const [receiveInvoiceRef, setReceiveInvoiceRef] = useState('');
   const [receiveNotes, setReceiveNotes] = useState('');
   const [receiveLines, setReceiveLines] = useState<ReceiveItemLine[]>([
-    { product: '', quantity: 1, unitCost: 0, sellingPrice: 0, hsnCode: '' },
+    { product: '', quantity: 0, unitCost: 0, sellingPrice: 0, hsnCode: '' },
   ]);
+
+  // Per-line product search state for the combobox
+  const [productSearches, setProductSearches] = useState<string[]>(['']);
+  const [openComboIdx, setOpenComboIdx] = useState<number | null>(null);
+  const comboRefs = useRef<(HTMLDivElement | null)[]>([]);
   const [receiveStockError, setReceiveStockError] = useState('');
   const [isSubmittingReceive, setIsSubmittingReceive] = useState(false);
 
@@ -153,21 +160,22 @@ export default function IntakePage() {
     if (locations.length > 0 && !receiveLocation) {
       setReceiveLocation(locations[0]._id);
     }
-    setReceiveLines([{ product: '', quantity: 1, unitCost: 0, sellingPrice: 0, hsnCode: '' }]);
+    setReceiveLines([{ product: '', quantity: 0, unitCost: 0, sellingPrice: 0, hsnCode: '' }]);
+    setProductSearches(['']);
+    setOpenComboIdx(null);
     setIsReceiveStockModalOpen(true);
   };
 
   // Line Item Handlers
   const handleAddReceiveLine = () => {
-    setReceiveLines((prev) => [
-      ...prev,
-      { product: '', quantity: 1, unitCost: 0, sellingPrice: 0, hsnCode: '' },
-    ]);
+    setReceiveLines((prev) => [...prev, { product: '', quantity: 0, unitCost: 0, sellingPrice: 0, hsnCode: '' }]);
+    setProductSearches((prev) => [...prev, '']);
   };
 
   const handleRemoveReceiveLine = (index: number) => {
     if (receiveLines.length > 1) {
       setReceiveLines((prev) => prev.filter((_, i) => i !== index));
+      setProductSearches((prev) => prev.filter((_, i) => i !== index));
     }
   };
 
@@ -182,6 +190,13 @@ export default function IntakePage() {
         line.sellingPrice = prod.defaultSellingPrice || 0;
         // Auto-fill HSN from product catalogue — no need to re-enter
         line.hsnCode = (prod as any).hsnCode || '9202';
+        // Sync search text to show selected product name
+        setProductSearches((prev) => {
+          const next = [...prev];
+          next[index] = `${prod.name}${prod.color ? ` [${prod.color}]` : ''} (${prod.sku})`;
+          return next;
+        });
+        setOpenComboIdx(null);
         // Auto-select supplier if not selected yet and product has a preferred supplier
         if (prod.supplier && !receiveSupplier) {
           const supId = typeof prod.supplier === 'string' ? prod.supplier : (prod.supplier as any)._id;
@@ -194,7 +209,7 @@ export default function IntakePage() {
   };
 
   const handleQuantityChange = (index: number, qty: number) => {
-    const validQty = Math.max(1, qty);
+    const validQty = Math.max(0, qty);
     setReceiveLines((prev) => {
       const updated = [...prev];
       updated[index] = { ...updated[index], quantity: validQty };
@@ -233,7 +248,7 @@ export default function IntakePage() {
       }
       const validLines = receiveLines.filter((l) => l.product && l.quantity > 0);
       if (validLines.length === 0) {
-        throw new Error('Please select at least one valid product line.');
+        throw new Error('Please select at least one product and enter a quantity greater than 0.');
       }
 
       await api.post('/intake/quick-receive', {
@@ -252,7 +267,9 @@ export default function IntakePage() {
       setIsReceiveStockModalOpen(false);
       setReceiveInvoiceRef('');
       setReceiveNotes('');
-      setReceiveLines([{ product: '', quantity: 1, unitCost: 0, sellingPrice: 0, hsnCode: '' }]);
+      setReceiveLines([{ product: '', quantity: 0, unitCost: 0, sellingPrice: 0, hsnCode: '' }]);
+      setProductSearches(['']);
+      setOpenComboIdx(null);
       setActiveTab('receipts');
       fetchData();
     } catch (err: any) {
@@ -785,19 +802,118 @@ export default function IntakePage() {
                           </button>
                         </div>
 
-                        <select
-                          required
-                          value={line.product}
-                          onChange={(e) => handleProductSelect(idx, e.target.value)}
-                          className="w-full h-9 px-2.5 text-xs rounded-lg border border-slate-300 dark:border-slate-800 bg-white dark:bg-slate-950 font-medium"
+                        {/* Searchable Product Combobox */}
+                        <div
+                          className="relative"
+                          ref={(el) => { comboRefs.current[idx] = el; }}
                         >
-                          <option value="">-- Choose Product from Catalogue --</option>
-                          {products.map((p) => (
-                            <option key={p._id} value={p._id}>
-                              {p.name} {p.color ? `[${p.color}] ` : ''}({p.sku}) — Stock: {p.stockQuantity?.onHand ?? 0} {p.unitOfMeasure || 'pcs'}
-                            </option>
-                          ))}
-                        </select>
+                          {/* Search input */}
+                          <div className="relative">
+                            <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-400 pointer-events-none" />
+                            <input
+                              type="text"
+                              placeholder="Type to search product..."
+                              value={productSearches[idx] ?? ''}
+                              onChange={(e) => {
+                                const val = e.target.value;
+                                setProductSearches((prev) => {
+                                  const next = [...prev];
+                                  next[idx] = val;
+                                  return next;
+                                });
+                                setOpenComboIdx(idx);
+                                // If cleared, also clear the product selection
+                                if (!val.trim()) {
+                                  setReceiveLines((prev) => {
+                                    const updated = [...prev];
+                                    updated[idx] = { ...updated[idx], product: '', unitCost: 0, sellingPrice: 0, hsnCode: '' };
+                                    return updated;
+                                  });
+                                }
+                              }}
+                              onFocus={() => setOpenComboIdx(idx)}
+                              className="w-full h-9 pl-8 pr-7 text-xs rounded-lg border border-slate-300 dark:border-slate-800 bg-white dark:bg-slate-950 text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-amber-500/40 focus:border-amber-500"
+                            />
+                            {/* Clear / chevron icon */}
+                            {line.product ? (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setReceiveLines((prev) => {
+                                    const updated = [...prev];
+                                    updated[idx] = { ...updated[idx], product: '', unitCost: 0, sellingPrice: 0, hsnCode: '' };
+                                    return updated;
+                                  });
+                                  setProductSearches((prev) => { const n=[...prev]; n[idx]=''; return n; });
+                                  setOpenComboIdx(idx);
+                                }}
+                                className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+                              >
+                                <X className="h-3 w-3" />
+                              </button>
+                            ) : (
+                              <ChevronDown className="absolute right-2 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-400 pointer-events-none" />
+                            )}
+                          </div>
+
+                          {/* Dropdown list */}
+                          {openComboIdx === idx && (() => {
+                            const q = (productSearches[idx] ?? '').toLowerCase().trim();
+                            const filtered = products.filter((p) => {
+                              if (!q) return true;
+                              return (
+                                p.name.toLowerCase().includes(q) ||
+                                p.sku.toLowerCase().includes(q) ||
+                                (p.brand || '').toLowerCase().includes(q) ||
+                                (p.color || '').toLowerCase().includes(q)
+                              );
+                            });
+                            return (
+                              <div className="absolute left-0 right-0 top-10 z-50 max-h-56 overflow-y-auto rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-2xl">
+                                {filtered.length === 0 ? (
+                                  <div className="px-3 py-4 text-xs text-slate-400 text-center">
+                                    No products match &ldquo;{productSearches[idx]}&rdquo;
+                                  </div>
+                                ) : (
+                                  filtered.map((p) => (
+                                    <button
+                                      key={p._id}
+                                      type="button"
+                                      onMouseDown={(e) => {
+                                        e.preventDefault(); // prevent blur before click
+                                        handleProductSelect(idx, p._id);
+                                      }}
+                                      className={`w-full text-left px-3 py-2.5 text-xs hover:bg-amber-50 dark:hover:bg-amber-950/30 transition-colors border-b border-slate-100 dark:border-slate-800 last:border-0 ${
+                                        line.product === p._id ? 'bg-amber-50 dark:bg-amber-950/20' : ''
+                                      }`}
+                                    >
+                                      <div className="flex items-center justify-between gap-2">
+                                        <div className="min-w-0">
+                                          <span className="font-semibold text-slate-900 dark:text-white truncate block">
+                                            {p.name}{p.color ? ` — ${p.color}` : ''}
+                                          </span>
+                                          <span className="text-[10px] text-slate-400 font-mono">{p.sku}</span>
+                                          {p.brand && <span className="text-[10px] text-slate-400 ml-1">· {p.brand}</span>}
+                                        </div>
+                                        <span className="shrink-0 text-[10px] font-semibold text-emerald-600 dark:text-emerald-400">
+                                          {p.stockQuantity?.onHand ?? 0} {p.unitOfMeasure || 'pcs'}
+                                        </span>
+                                      </div>
+                                    </button>
+                                  ))
+                                )}
+                              </div>
+                            );
+                          })()}
+
+                          {/* Click-away overlay */}
+                          {openComboIdx === idx && (
+                            <div
+                              className="fixed inset-0 z-40"
+                              onMouseDown={() => setOpenComboIdx(null)}
+                            />
+                          )}
+                        </div>
                       </div>
 
                       {/* Quantity */}
@@ -807,11 +923,11 @@ export default function IntakePage() {
                         </label>
                         <input
                           type="number"
-                          min="1"
+                          min="0"
                           required
                           placeholder="e.g. 5"
-                          value={line.quantity || ''}
-                          onChange={(e) => handleQuantityChange(idx, parseInt(e.target.value, 10) || 1)}
+                          value={line.quantity === 0 ? '' : line.quantity}
+                          onChange={(e) => handleQuantityChange(idx, parseInt(e.target.value, 10) || 0)}
                           className="w-full h-9 px-2 text-xs font-bold text-center rounded-lg border border-slate-300 dark:border-slate-800 bg-white dark:bg-slate-950 text-amber-500"
                         />
                       </div>
