@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useRef, useMemo } from 'react';
+import { createPortal } from 'react-dom';
 import { api } from '@/lib/api';
 import { Purchase, PurchaseReceipt, Supplier, Product, StockLocation, Category } from '@/lib/types';
 import { formatCurrency, formatDate, cn } from '@/lib/utils';
@@ -78,6 +79,17 @@ export default function IntakePage() {
   const [productSearches, setProductSearches] = useState<string[]>(['']);
   const [openComboIdx, setOpenComboIdx] = useState<number | null>(null);
   const comboRefs = useRef<(HTMLDivElement | null)[]>([]);
+  const inputRefs = useRef<(HTMLInputElement | null)[]>([]);
+  const [comboRect, setComboRect] = useState<{ top: number; left: number; width: number } | null>(null);
+
+  const measureAndOpenCombo = (idx: number) => {
+    const el = inputRefs.current[idx];
+    if (el) {
+      const rect = el.getBoundingClientRect();
+      setComboRect({ top: rect.bottom + 4, left: rect.left, width: rect.width });
+    }
+    setOpenComboIdx(idx);
+  };
   const [receiveStockError, setReceiveStockError] = useState('');
   const [isSubmittingReceive, setIsSubmittingReceive] = useState(false);
 
@@ -121,6 +133,24 @@ export default function IntakePage() {
   useEffect(() => {
     fetchData();
   }, []);
+
+  // Close combo and re-measure on scroll or resize (keeps portal position accurate)
+  useEffect(() => {
+    if (openComboIdx === null) return;
+    const update = () => {
+      const el = inputRefs.current[openComboIdx];
+      if (el) {
+        const rect = el.getBoundingClientRect();
+        setComboRect({ top: rect.bottom + 4, left: rect.left, width: rect.width });
+      }
+    };
+    window.addEventListener('scroll', update, true);
+    window.addEventListener('resize', update);
+    return () => {
+      window.removeEventListener('scroll', update, true);
+      window.removeEventListener('resize', update);
+    };
+  }, [openComboIdx]);
 
   const fetchData = async () => {
     setIsLoading(true);
@@ -776,7 +806,7 @@ export default function IntakePage() {
               </Button>
             </div>
 
-            <div className="space-y-3 max-h-[50vh] overflow-y-auto pr-1">
+            <div className="space-y-3 pr-1">
               {receiveLines.map((line, idx) => {
                 const lineTotal = (line.quantity || 0) * (line.unitCost || 0);
 
@@ -802,7 +832,7 @@ export default function IntakePage() {
                           </button>
                         </div>
 
-                        {/* Searchable Product Combobox */}
+                        {/* Searchable Product Combobox — dropdown rendered via portal to escape modal overflow */}
                         <div
                           className="relative"
                           ref={(el) => { comboRefs.current[idx] = el; }}
@@ -811,18 +841,15 @@ export default function IntakePage() {
                           <div className="relative">
                             <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-400 pointer-events-none" />
                             <input
+                              ref={(el) => { inputRefs.current[idx] = el; }}
                               type="text"
                               placeholder="Type to search product..."
+                              autoComplete="off"
                               value={productSearches[idx] ?? ''}
                               onChange={(e) => {
                                 const val = e.target.value;
-                                setProductSearches((prev) => {
-                                  const next = [...prev];
-                                  next[idx] = val;
-                                  return next;
-                                });
-                                setOpenComboIdx(idx);
-                                // If cleared, also clear the product selection
+                                setProductSearches((prev) => { const n=[...prev]; n[idx]=val; return n; });
+                                measureAndOpenCombo(idx);
                                 if (!val.trim()) {
                                   setReceiveLines((prev) => {
                                     const updated = [...prev];
@@ -831,23 +858,31 @@ export default function IntakePage() {
                                   });
                                 }
                               }}
-                              onFocus={() => setOpenComboIdx(idx)}
-                              className="w-full h-9 pl-8 pr-7 text-xs rounded-lg border border-slate-300 dark:border-slate-800 bg-white dark:bg-slate-950 text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-amber-500/40 focus:border-amber-500"
+                              onFocus={() => measureAndOpenCombo(idx)}
+                              onBlur={() => {
+                                // Delay so onMouseDown on option fires first
+                                setTimeout(() => setOpenComboIdx((cur) => cur === idx ? null : cur), 150);
+                              }}
+                              className={`w-full h-9 pl-8 pr-7 text-xs rounded-lg border bg-white dark:bg-slate-950 text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-amber-500/40 ${
+                                line.product
+                                  ? 'border-amber-400 dark:border-amber-600'
+                                  : 'border-slate-300 dark:border-slate-800 focus:border-amber-500'
+                              }`}
                             />
-                            {/* Clear / chevron icon */}
                             {line.product ? (
                               <button
                                 type="button"
-                                onClick={() => {
+                                onMouseDown={(e) => {
+                                  e.preventDefault();
                                   setReceiveLines((prev) => {
                                     const updated = [...prev];
                                     updated[idx] = { ...updated[idx], product: '', unitCost: 0, sellingPrice: 0, hsnCode: '' };
                                     return updated;
                                   });
                                   setProductSearches((prev) => { const n=[...prev]; n[idx]=''; return n; });
-                                  setOpenComboIdx(idx);
+                                  measureAndOpenCombo(idx);
                                 }}
-                                className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+                                className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-rose-500 transition-colors"
                               >
                                 <X className="h-3 w-3" />
                               </button>
@@ -856,62 +891,80 @@ export default function IntakePage() {
                             )}
                           </div>
 
-                          {/* Dropdown list */}
-                          {openComboIdx === idx && (() => {
-                            const q = (productSearches[idx] ?? '').toLowerCase().trim();
-                            const filtered = products.filter((p) => {
-                              if (!q) return true;
-                              return (
-                                p.name.toLowerCase().includes(q) ||
-                                p.sku.toLowerCase().includes(q) ||
-                                (p.brand || '').toLowerCase().includes(q) ||
-                                (p.color || '').toLowerCase().includes(q)
-                              );
-                            });
-                            return (
-                              <div className="absolute left-0 right-0 top-10 z-50 max-h-56 overflow-y-auto rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-2xl">
-                                {filtered.length === 0 ? (
-                                  <div className="px-3 py-4 text-xs text-slate-400 text-center">
-                                    No products match &ldquo;{productSearches[idx]}&rdquo;
-                                  </div>
-                                ) : (
-                                  filtered.map((p) => (
+                          {/* Portal dropdown — renders into document.body, escapes all overflow constraints */}
+                          {openComboIdx === idx && comboRect && typeof document !== 'undefined' && createPortal(
+                            <div
+                              style={{
+                                position: 'fixed',
+                                top: comboRect.top,
+                                left: comboRect.left,
+                                width: comboRect.width,
+                                zIndex: 9999,
+                              }}
+                            >
+                              {/* Click-away backdrop */}
+                              <div
+                                className="fixed inset-0"
+                                style={{ zIndex: -1 }}
+                                onMouseDown={() => setOpenComboIdx(null)}
+                              />
+                              {/* Options list */}
+                              <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-2xl overflow-hidden">
+                                {(() => {
+                                  const q = (productSearches[idx] ?? '').toLowerCase().trim();
+                                  const filtered = q.length === 0
+                                    ? products.slice(0, 8)  // show first 8 when no query
+                                    : products.filter((p) =>
+                                        p.name.toLowerCase().includes(q) ||
+                                        p.sku.toLowerCase().includes(q) ||
+                                        (p.brand || '').toLowerCase().includes(q) ||
+                                        (p.color || '').toLowerCase().includes(q) ||
+                                        (p.modelName || '').toLowerCase().includes(q)
+                                      ).slice(0, 10); // cap at 10 results
+
+                                  if (filtered.length === 0) {
+                                    return (
+                                      <div className="px-3 py-4 text-xs text-slate-400 text-center">
+                                        No products match &ldquo;{productSearches[idx]}&rdquo;
+                                      </div>
+                                    );
+                                  }
+                                  return filtered.map((p) => (
                                     <button
                                       key={p._id}
                                       type="button"
                                       onMouseDown={(e) => {
-                                        e.preventDefault(); // prevent blur before click
+                                        e.preventDefault();
                                         handleProductSelect(idx, p._id);
                                       }}
-                                      className={`w-full text-left px-3 py-2.5 text-xs hover:bg-amber-50 dark:hover:bg-amber-950/30 transition-colors border-b border-slate-100 dark:border-slate-800 last:border-0 ${
-                                        line.product === p._id ? 'bg-amber-50 dark:bg-amber-950/20' : ''
+                                      className={`w-full text-left px-3 py-2.5 text-xs transition-colors border-b border-slate-100 dark:border-slate-800 last:border-0 ${
+                                        line.product === p._id
+                                          ? 'bg-amber-50 dark:bg-amber-950/30'
+                                          : 'hover:bg-slate-50 dark:hover:bg-slate-800'
                                       }`}
                                     >
                                       <div className="flex items-center justify-between gap-2">
                                         <div className="min-w-0">
                                           <span className="font-semibold text-slate-900 dark:text-white truncate block">
-                                            {p.name}{p.color ? ` — ${p.color}` : ''}
+                                            {p.name}{p.color ? <span className="text-slate-500 font-normal"> — {p.color}</span> : null}
                                           </span>
                                           <span className="text-[10px] text-slate-400 font-mono">{p.sku}</span>
-                                          {p.brand && <span className="text-[10px] text-slate-400 ml-1">· {p.brand}</span>}
+                                          {p.brand && <span className="text-[10px] text-slate-400 ml-1.5">· {p.brand}</span>}
                                         </div>
-                                        <span className="shrink-0 text-[10px] font-semibold text-emerald-600 dark:text-emerald-400">
+                                        <span className={`shrink-0 text-[10px] font-bold ${(p.stockQuantity?.onHand ?? 0) > 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-400'}`}>
                                           {p.stockQuantity?.onHand ?? 0} {p.unitOfMeasure || 'pcs'}
                                         </span>
                                       </div>
                                     </button>
-                                  ))
-                                )}
+                                  ));
+                                })()}
+                                {/* Footer hint */}
+                                <div className="px-3 py-1.5 bg-slate-50 dark:bg-slate-800/60 border-t border-slate-100 dark:border-slate-700 text-[10px] text-slate-400 text-center">
+                                  {(productSearches[idx] ?? '').trim() ? 'Showing top 10 matches' : `Type to filter all ${products.length} products`}
+                                </div>
                               </div>
-                            );
-                          })()}
-
-                          {/* Click-away overlay */}
-                          {openComboIdx === idx && (
-                            <div
-                              className="fixed inset-0 z-40"
-                              onMouseDown={() => setOpenComboIdx(null)}
-                            />
+                            </div>,
+                            document.body
                           )}
                         </div>
                       </div>
