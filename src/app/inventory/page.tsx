@@ -25,6 +25,9 @@ import {
   Palette,
   Calculator,
   Info,
+  Pencil,
+  X,
+  Check,
 } from 'lucide-react';
 
 const POPULAR_BRANDS = [
@@ -101,6 +104,15 @@ export default function InventoryPage() {
   // Product states
   const [products, setProducts] = useState<Product[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
+
+  // Category manager state (inline in Add Product modal)
+  const [catManagerOpen, setCatManagerOpen] = useState(false);
+  const [newCatName, setNewCatName] = useState('');
+  const [isSavingCat, setIsSavingCat] = useState(false);
+  const [catError, setCatError] = useState('');
+  const [renamingCatId, setRenamingCatId] = useState<string | null>(null);
+  const [renamingCatVal, setRenamingCatVal] = useState('');
+  const [isDeletingCatId, setIsDeletingCatId] = useState<string | null>(null);
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
   const [locations, setLocations] = useState<StockLocation[]>([]);
   const [search, setSearch] = useState('');
@@ -172,6 +184,59 @@ export default function InventoryPage() {
       }
     } catch (err) {
       console.error('Failed to load categories/suppliers/locations:', err);
+    }
+  };
+
+  const fetchCategories = async () => {
+    try {
+      const res = await api.get<{ categories: Category[] }>('/meta/categories');
+      setCategories(res.categories || []);
+    } catch (err) {
+      console.error('Failed to reload categories:', err);
+    }
+  };
+
+  const handleAddCategory = async () => {
+    const name = newCatName.trim();
+    if (!name) { setCatError('Enter a category name.'); return; }
+    setIsSavingCat(true); setCatError('');
+    try {
+      const res = await api.post<{ data: { category: Category } }>('/meta/categories', { name });
+      const created: Category = (res as any)?.category || (res as any)?.data?.category;
+      if (created) {
+        setCategories((prev) => [...prev, created].sort((a, b) => a.name.localeCompare(b.name)));
+        setNewProdCategory(created._id);
+      }
+      setNewCatName('');
+    } catch (err: any) {
+      setCatError(err.message || 'Failed to add category.');
+    } finally {
+      setIsSavingCat(false);
+    }
+  };
+
+  const handleRenameCategory = async (id: string) => {
+    const name = renamingCatVal.trim();
+    if (!name) return;
+    try {
+      await api.patch(`/meta/categories/${id}`, { name });
+      await fetchCategories();
+      setRenamingCatId(null);
+    } catch (err: any) {
+      setCatError(err.message || 'Failed to rename category.');
+    }
+  };
+
+  const handleDeleteCategory = async (id: string) => {
+    setIsDeletingCatId(id); setCatError('');
+    try {
+      await api.delete(`/meta/categories/${id}`);
+      setCategories((prev) => prev.filter((c) => c._id !== id));
+      if (newProdCategory === id) setNewProdCategory(categories.find((c) => c._id !== id)?._id || '');
+    } catch (err: any) {
+      setCatError(err.message || 'Failed to delete category.');
+    } finally {
+      setIsDeletingCatId(null);
     }
   };
 
@@ -1037,9 +1102,21 @@ export default function InventoryPage() {
               </div>
 
               <div className="space-y-1.5">
-                <label className="block text-xs font-semibold uppercase tracking-wider text-slate-700 dark:text-slate-300">
-                  Category *
-                </label>
+                <div className="flex items-center justify-between">
+                  <label className="block text-xs font-semibold uppercase tracking-wider text-slate-700 dark:text-slate-300">
+                    Category *
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => { setCatManagerOpen((v) => !v); setCatError(''); setRenamingCatId(null); setNewCatName(''); }}
+                    className="text-[11px] font-bold text-amber-500 hover:text-amber-600 flex items-center gap-1"
+                  >
+                    <Pencil className="h-3 w-3" />
+                    {catManagerOpen ? 'Done' : 'Manage Categories'}
+                  </button>
+                </div>
+
+                {/* Select — always visible */}
                 <select
                   required
                   value={newProdCategory}
@@ -1047,11 +1124,88 @@ export default function InventoryPage() {
                   className="w-full h-10 px-3 text-sm rounded-lg border border-slate-300 dark:border-slate-800 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 font-medium"
                 >
                   {categories.map((c) => (
-                    <option key={c._id} value={c._id}>
-                      {c.name}
-                    </option>
+                    <option key={c._id} value={c._id}>{c.name}</option>
                   ))}
                 </select>
+
+                {/* Inline category manager — toggle open */}
+                {catManagerOpen && (
+                  <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/60 p-3 space-y-2 mt-1">
+                    {catError && (
+                      <p className="text-[11px] font-semibold text-rose-500">{catError}</p>
+                    )}
+
+                    {/* Existing categories */}
+                    <div className="space-y-1 max-h-44 overflow-y-auto pr-0.5">
+                      {categories.map((c) => (
+                        <div key={c._id} className="flex items-center gap-1.5 group">
+                          {renamingCatId === c._id ? (
+                            <>
+                              <input
+                                type="text"
+                                autoFocus
+                                value={renamingCatVal}
+                                onChange={(e) => setRenamingCatVal(e.target.value)}
+                                onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); handleRenameCategory(c._id); } if (e.key === 'Escape') setRenamingCatId(null); }}
+                                className="flex-1 h-7 px-2 text-xs rounded border border-amber-400 dark:border-amber-600 bg-white dark:bg-slate-950 focus:outline-none"
+                              />
+                              <button type="button" onClick={() => handleRenameCategory(c._id)} className="text-emerald-500 hover:text-emerald-600">
+                                <Check className="h-3.5 w-3.5" />
+                              </button>
+                              <button type="button" onClick={() => setRenamingCatId(null)} className="text-slate-400 hover:text-slate-600">
+                                <X className="h-3.5 w-3.5" />
+                              </button>
+                            </>
+                          ) : (
+                            <>
+                              <span className={`flex-1 text-xs font-medium truncate ${newProdCategory === c._id ? 'text-amber-600 dark:text-amber-400 font-bold' : 'text-slate-700 dark:text-slate-300'}`}>
+                                {c.name}
+                              </span>
+                              <button
+                                type="button"
+                                title="Rename"
+                                onClick={() => { setRenamingCatId(c._id); setRenamingCatVal(c.name); setCatError(''); }}
+                                className="opacity-0 group-hover:opacity-100 transition-opacity text-slate-400 hover:text-blue-500"
+                              >
+                                <Pencil className="h-3 w-3" />
+                              </button>
+                              <button
+                                type="button"
+                                title="Delete"
+                                disabled={isDeletingCatId === c._id}
+                                onClick={() => handleDeleteCategory(c._id)}
+                                className="opacity-0 group-hover:opacity-100 transition-opacity text-slate-400 hover:text-rose-500 disabled:opacity-30"
+                              >
+                                <Trash2 className="h-3 w-3" />
+                              </button>
+                            </>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+
+                    {/* Add new category */}
+                    <div className="flex items-center gap-1.5 pt-1.5 border-t border-slate-200 dark:border-slate-700">
+                      <input
+                        type="text"
+                        placeholder="New category name..."
+                        value={newCatName}
+                        onChange={(e) => setNewCatName(e.target.value)}
+                        onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); handleAddCategory(); } }}
+                        className="flex-1 h-7 px-2 text-xs rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 focus:outline-none focus:border-amber-500"
+                      />
+                      <button
+                        type="button"
+                        disabled={isSavingCat || !newCatName.trim()}
+                        onClick={handleAddCategory}
+                        className="h-7 px-2.5 text-xs font-bold rounded bg-amber-500 hover:bg-amber-600 text-slate-950 disabled:opacity-40 flex items-center gap-1"
+                      >
+                        <Plus className="h-3 w-3" />
+                        Add
+                      </button>
+                    </div>
+                  </div>
+                )}
               </div>
 
               <div className="space-y-1.5">
