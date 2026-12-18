@@ -488,18 +488,27 @@ export default function InventoryPage() {
             </div>
 
             <div className="flex flex-wrap gap-2 w-full sm:w-auto">
-              <select
-                value={selectedCategory}
-                onChange={(e) => setSelectedCategory(e.target.value)}
-                className="text-xs rounded-lg border border-slate-300 dark:border-slate-800 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-slate-800 dark:text-slate-200"
-              >
-                <option value="">All Categories</option>
-                {categories.map((c) => (
-                  <option key={c._id} value={c._id}>
-                    {c.name}
-                  </option>
-                ))}
-              </select>
+              <div className="relative group">
+                <select
+                  value={selectedCategory}
+                  onChange={(e) => setSelectedCategory(e.target.value)}
+                  className="text-xs rounded-lg border border-slate-300 dark:border-slate-800 bg-white dark:bg-slate-950 px-2.5 py-1.5 pr-7 text-slate-800 dark:text-slate-200 max-w-[160px] truncate appearance-none cursor-pointer hover:border-amber-400 dark:hover:border-amber-500 transition-colors"
+                  title={selectedCategory ? (categories.find(c => c._id === selectedCategory)?.name ?? 'All Categories') : 'All Categories'}
+                >
+                  <option value="">All Categories</option>
+                  {categories.map((c) => (
+                    <option key={c._id} value={c._id} title={c.name}>
+                      {c.name}
+                    </option>
+                  ))}
+                </select>
+                {/* Tooltip showing full name when selected category name is long */}
+                {selectedCategory && (
+                  <span className="pointer-events-none absolute left-0 bottom-full mb-1.5 hidden group-hover:block z-50 max-w-[220px] whitespace-normal break-words rounded-lg bg-slate-900 dark:bg-slate-700 text-white text-[11px] font-semibold px-2.5 py-1.5 shadow-xl">
+                    {categories.find(c => c._id === selectedCategory)?.name}
+                  </span>
+                )}
+              </div>
             </div>
           </div>
         </CardHeader>
@@ -1158,7 +1167,8 @@ export default function InventoryPage() {
                             </>
                           ) : (
                             <>
-                              <span className={`flex-1 text-xs font-medium truncate ${newProdCategory === c._id ? 'text-amber-600 dark:text-amber-400 font-bold' : 'text-slate-700 dark:text-slate-300'}`}>
+                              <span className={`flex-1 text-xs font-medium truncate ${newProdCategory === c._id ? 'text-amber-600 dark:text-amber-400 font-bold' : 'text-slate-700 dark:text-slate-300'}`}
+                                title={c.name}>
                                 {c.name}
                               </span>
                               <button

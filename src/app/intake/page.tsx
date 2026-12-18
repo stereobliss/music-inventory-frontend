@@ -908,8 +908,9 @@ export default function IntakePage() {
                                 style={{ zIndex: -1 }}
                                 onMouseDown={() => setOpenComboIdx(null)}
                               />
-                              {/* Options list */}
+                              {/* Options list — scrollable */}
                               <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-2xl overflow-hidden">
+                                <div className="max-h-60 overflow-y-auto overscroll-contain">
                                 {(() => {
                                   const q = (productSearches[idx] ?? '').toLowerCase().trim();
                                   const filtered = q.length === 0
@@ -958,7 +959,8 @@ export default function IntakePage() {
                                     </button>
                                   ));
                                 })()}
-                                {/* Footer hint */}
+                                </div>
+                                {/* Footer hint — outside the scroll area */}
                                 <div className="px-3 py-1.5 bg-slate-50 dark:bg-slate-800/60 border-t border-slate-100 dark:border-slate-700 text-[10px] text-slate-400 text-center">
                                   {(productSearches[idx] ?? '').trim() ? 'Showing top 10 matches' : `Type to filter all ${products.length} products`}
                                 </div>
